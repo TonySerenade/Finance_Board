@@ -4,17 +4,12 @@ from pathlib import Path
 import streamlit as st
 from streamlit.components.v1 import declare_component
 
-from core.markets import MarketFeed
+from market_cache import feed
 
 st.set_page_config(page_title="Finance Board", page_icon="▥", layout="wide",
                    initial_sidebar_state="expanded")
 
 terminal = declare_component("finance_board", path=str(Path(__file__).parent / "terminal"))
-
-
-@st.cache_resource
-def feed():
-    return MarketFeed()
 
 
 def dashboard():

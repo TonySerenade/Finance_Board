@@ -246,3 +246,5 @@ dialog input {width:100%;padding:12px;border-bottom:1px solid var(--rule)}
 }
 .quote .num {white-space:nowrap}
 .quote strong {white-space:nowrap}
+.result:has(.diagnostic) {flex-wrap:wrap;row-gap:4px;white-space:normal}
+.diagnostic {width:100%;text-align:left;color:var(--orange);font:11px/1.5 var(--mono);overflow-wrap:anywhere}
