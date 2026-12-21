@@ -13,7 +13,7 @@ from core.rates import fetch_sovereign_yields, add_bund_spreads
 def load_yields():
     rates = add_bund_spreads(fetch_sovereign_yields())
     if not any(row["value"] is not None for row in rates):
-        raise RuntimeError("All FRED rate series unavailable; not caching an empty result.")
+        raise RuntimeError("No sovereign data available.")
     return rates
 
 
@@ -29,26 +29,22 @@ def sovereign_rates_board():
     Streamlit cache avoids repeated downloads between refreshes.
     """
     st.markdown("### :orange[01 /] SOVEREIGN YIELD BOARD")
-    st.caption("OECD 10-year benchmark yields via FRED • monthly observations, NOT live trading quotes • cached up to 24h")
+    st.caption("Monthly 10Y benchmarks • ECB for EU countries • FRED for US and UK • cached up to 24h")
     if st.button("Refresh rates", key="refresh_market_rates"):
         load_yields.clear()
-    with st.spinner("Loading sovereign yields (up to ~4 seconds)..."):
+    with st.spinner("Loading ECB and FRED yields..."):
         try:
             rates = load_yields()
         except RuntimeError:
-            rates = st.session_state.get("last_good_rates", [])
-            st.warning("FRED data unavailable. No failed download has been cached. Try Refresh rates later.")
-        # Keep the last usable rates if the data provider temporarily fails.
-        if any(r["value"] is not None for r in rates):
-            st.session_state["last_good_rates"] = rates
-        elif "last_good_rates" in st.session_state:
-            rates = st.session_state["last_good_rates"]
-            st.info("FRED unavailable; showing previously loaded rates (check observation dates).")
-    if not any(rate['value'] is not None for rate in rates):
-        st.warning('Market data unavailable. Bond pricing and risk analytics remain accessible below.')
-    if not rates:
-        st.info("No sovereign observations loaded. Bond analytics below remain available.")
-        return
+            rates = st.session_state.get("last_good_sovereign_rates", [])
+            if not rates:
+                st.warning("Sovereign data unavailable. Bond analytics remain available below.")
+                return
+            st.warning("ECB and FRED unavailable. Showing the previous snapshot.")
+        else:
+            st.session_state["last_good_sovereign_rates"] = rates
+    if any(r["value"] is None for r in rates):
+        st.caption("Some series are unavailable. See source details below or refresh rates.")
     columns = st.columns(len(rates), gap="small")
     for column, rate in zip(columns, rates):
         value = rate["value"]
@@ -59,15 +55,24 @@ def sovereign_rates_board():
                 st.caption(":orange[HISTORICAL / STALE]")
             if rate["spread_bp"] is not None:
                 st.caption(f"{rate['spread_bp']:+.0f} bp vs Bund")
+                if rate["spread_date"] != rate["date"]:
+                    st.caption(f"Spread as of {rate['spread_date']:%Y-%m}")
             elif rate["region"] == "Bund":
                 st.caption("BENCHMARK")
             else:
                 st.caption("10Y YIELD" if value is not None else "UNAVAILABLE / STALE")
             st.caption(rate["date"].strftime("%Y-%m") if rate["date"] else "NO DATA")
-    st.caption("Source: OECD via FRED, monthly historical observations, NOT live quotes. STALE means older than 75 days. Cross-country spreads can compare different months.")
+    st.caption("Monthly observations. STALE means older than 75 days. Each spread uses the most recent month available for both countries.")
     with st.expander("Source series and observation dates"):
         st.dataframe(pd.DataFrame([
-            {"Country": r["label"], "FRED series": r["series_id"], "Observation": str(r["date"]) if r["date"] else "N/A", "Status": "Stale" if r["stale"] else ("OK" if r["value"] is not None else "Unavailable"), "Error": r.get("error", "")}
+            {
+                "Country": r["label"], "Source": "ECB" if r["source"] == "BCE" else r["source"],
+                "Series": r["series_id"],
+                "Observation": r["date"].strftime("%Y-%m") if r["date"] else "N/A",
+                "Spread month": r["spread_date"].strftime("%Y-%m") if r["spread_date"] else "—",
+                "Status": "Stale" if r["stale"] else ("OK" if r["value"] is not None else "Unavailable"),
+                "Error": r.get("error", ""),
+            }
             for r in rates
         ]), hide_index=True, use_container_width=True)
     st.divider()
@@ -191,8 +196,8 @@ st.dataframe(flows, hide_index=True, use_container_width=True, height=290,
              column_config={"Cash flow": st.column_config.NumberColumn(format="%.2f"),
                             "Discount periods": st.column_config.NumberColumn(format="%.3f")})
 with st.expander("MODEL CONVENTIONS & LIMITATIONS"):
-    st.write("Regular fixed coupons anchored at maturity; unadjusted payment dates and ACT/ACT within coupon periods. No irregular stub coupons, business-day adjustments, embedded options or credit-spread curves. Sovereign rates are OECD monthly benchmarks distributed via FRED, not live quotes.")
+    st.write("Regular fixed coupons anchored at maturity; unadjusted payment dates and ACT/ACT within coupon periods. No irregular stub coupons, business-day adjustments, embedded options or credit-spread curves. Sovereign rates are monthly benchmarks from the ECB and FRED.")
 
-# Populate the reserved panel last: slow FRED calls never block the risk UI.
+# Populate the reserved panel last: slow provider calls never block the risk UI.
 with market_panel:
     sovereign_rates_board()

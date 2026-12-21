@@ -1,8 +1,6 @@
 """Instrument definitions. Units describe displayed levels, not changes."""
 from dataclasses import dataclass
 
-from core.rates import SERIES
-
 
 @dataclass(frozen=True)
 class Instrument:
@@ -117,12 +115,17 @@ def fred(key, name, country, symbol, freq="M", transform="", unit="%", group="ma
                       3 if group == "rates" else 2)
 
 
-BONDS = {symbol[8:10]: symbol for _, symbol, _ in SERIES}
-BONDS.update(JP="IRLTLT01JPM156N", CA="IRLTLT01CAM156N")
+# ECB long-term interest rates for convergence purposes, monthly, 10 years.
+# Keep the existing UI keys so saved favorites continue to work.
 SOVEREIGNS = [
-    fred(code+"10M", label+" 10 ans", code, BONDS[code], group="rates")
+    Instrument(code+"10M", label+" 10 ans", code, "rates", "%", "BCE",
+               f"IRS.M.{code}.L.L40.CI.0000.EUR.N.Z", "M", precision=3)
     for code, label in [
         ("DE", "Bund"), ("FR", "OAT"), ("IT", "BTP"), ("ES", "Bono"), ("BE", "OLO"),
+    ]
+] + [
+    fred(code+"10M", label+" 10 ans", code, f"IRLTLT01{code}M156N", group="rates")
+    for code, label in [
         ("GB", "Gilt"), ("US", "Treasury"), ("JP", "JGB"), ("CA", "Canada"),
     ]
 ]

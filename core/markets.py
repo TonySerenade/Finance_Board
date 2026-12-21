@@ -1,5 +1,6 @@
 """Non-blocking shared feed. Worker threads never access a Streamlit context."""
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
@@ -11,9 +12,11 @@ import numpy as np
 import pandas as pd
 import requests
 
-from core.rates import FRED_CSV_URL
 from core.universe import UNIVERSE
 
+FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+ECB_DATA_URL = "https://data-api.ecb.europa.eu/service/data"
 LOG = logging.getLogger(__name__)
 STALE_DAYS = {"D": 5, "W": 15, "M": 75, "Q": 185}
 
@@ -49,14 +52,64 @@ def read_fred(text, inst, today):
     return history(frame.set_index(key)[inst.symbol], inst, today)
 
 
-def download(inst):
-    today = datetime.now(timezone.utc).date()
+def read_ecb(text, inst, today):
+    """Parse one ECB SDMX-CSV series. A month denotes a period, not a quote date."""
+    frame = pd.read_csv(StringIO(text), dtype=str, na_values=[".", "NaN"])
+    frame.columns = frame.columns.str.strip().str.lstrip("\ufeff")
+    if not {"TIME_PERIOD", "OBS_VALUE"}.issubset(frame.columns):
+        raise ValueError("Invalid ECB CSV")
+    if "KEY" in frame:
+        frame = frame[frame["KEY"].str.strip().isin([inst.symbol, inst.symbol.removeprefix("IRS.")])]
+    for field, expected in (("REF_AREA", inst.country), ("FREQ", "M")):
+        if field in frame:
+            frame = frame[frame[field].str.strip() == expected]
+    if "KEY" not in frame and "REF_AREA" not in frame:
+        raise ValueError("Missing ECB series identity")
+    months = frame["TIME_PERIOD"].str.strip().str.extract(r"^(\d{4}-\d{2})(?:-\d{2})?$", expand=False)
+    dates = pd.to_datetime(months, format="%Y-%m", errors="coerce")
+    # Rates are already in percentage points, including zero and negative yields.
+    return history(pd.Series(frame["OBS_VALUE"].to_numpy(), index=dates), inst, today)
+
+
+def _get(url, params):
+    response = requests.get(url, params=params, timeout=(3, 10),
+                            headers={"User-Agent": "FinanceBoard/2.1 educational analytics"})
+    response.raise_for_status()
+    return response
+
+
+def _fred(inst, today):
+    start = today - timedelta(days=2200 if inst.frequency in ("M", "Q") else 810)
+    key = os.getenv("FRED_API_KEY", "").strip()
+    if key:
+        try:
+            response = _get(FRED_API_URL, {
+                "api_key": key, "series_id": inst.symbol, "file_type": "json",
+                "observation_start": start.isoformat(), "observation_end": today.isoformat(),
+            })
+            frame = pd.DataFrame(response.json()["observations"])
+            return history(frame.set_index("date")["value"], inst, today)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            # HTTP exception text can include a URL containing the API key.
+            LOG.warning("FRED API unavailable for %s, using public CSV", inst.symbol)
+    response = _get(FRED_CSV_URL, {"id": inst.symbol, "cosd": start.isoformat()})
+    return read_fred(response.text, inst, today)
+
+
+def download(inst, today=None):
+    today = today or datetime.now(timezone.utc).date()
     if inst.source == "FRED":
-        start = today - timedelta(days=2200 if inst.frequency in ("M", "Q") else 810)
-        response = requests.get(FRED_CSV_URL, params={"id": inst.symbol, "cosd": start.isoformat()},
-                                timeout=(3, 8), headers={"User-Agent": "FinanceBoard/2.0"})
-        response.raise_for_status()
-        return read_fred(response.text, inst, today)
+        return _fred(inst, today)
+    if inst.source == "BCE":
+        flow, series = inst.symbol.split(".", 1)
+        start = today - timedelta(days=2200)
+        response = _get(f"{ECB_DATA_URL}/{flow}/{series}", {
+            "format": "csvdata", "startPeriod": start.strftime("%Y-%m"),
+            "endPeriod": today.strftime("%Y-%m"),
+        })
+        return read_ecb(response.content.decode("utf-8-sig"), inst, today)
+    if inst.source != "Yahoo Finance":
+        raise ValueError("Unknown provider")
 
     import yfinance as yf
     frame = yf.Ticker(inst.symbol).history(period="2y", interval="1d", auto_adjust=False,
@@ -85,7 +138,11 @@ class MarketFeed:
         self.errors = {}
         self.next_try = {}
         self.last_refresh = -float("inf")
-        self.pools = {s: ThreadPoolExecutor(max_workers=5) for s in ("FRED", "Yahoo Finance")}
+        self.pools = {
+            "FRED": ThreadPoolExecutor(max_workers=3),
+            "BCE": ThreadPoolExecutor(max_workers=2),
+            "Yahoo Finance": ThreadPoolExecutor(max_workers=5),
+        }
 
     def _load(self, inst):
         key = inst.key
@@ -104,7 +161,7 @@ class MarketFeed:
         with self.lock:
             self.series[key] = rows
             self.errors.pop(key, None)
-            self.next_try[key] = monotonic() + (21600 if inst.source == "FRED" else 900)
+            self.next_try[key] = monotonic() + (900 if inst.source == "Yahoo Finance" else 21600)
             self.pending.discard(key)
 
     def snapshot(self, refresh=False):
