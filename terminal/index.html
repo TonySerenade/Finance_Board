@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Finance Board · Marchés</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="board">
+    <header>
+      <button class="brand" data-page="home" aria-label="Accueil">
+        <svg width="30" height="28" viewBox="0 0 30 28" fill="currentColor" aria-hidden="true">
+          <path d="M1 14 7 11V26H1ZM10 8l6-3v21h-6ZM19 5l7-4v25h-7Z"/>
+        </svg><b>FINANCE<span>BOARD</span></b>
+      </button>
+      <button id="search" data-action="search"><i data-icon="search"></i><span>Rechercher un instrument…</span><kbd>/</kbd></button>
+      <div id="clocks"></div>
+      <button class="square" title="Actualiser les données" aria-label="Actualiser" data-action="refresh"><i data-icon="refresh"></i></button>
+      <button class="risk" data-action="risk"><i data-icon="bond"></i>Fixed Income<i data-icon="arrow"></i></button>
+    </header>
+    <nav aria-label="Marchés"></nav>
+    <section id="tape" aria-label="Repères"></section>
+    <div id="notice" role="status"></div>
+    <main id="content"></main>
+    <footer></footer>
+    <dialog id="dialog" aria-labelledby="modal-title"></dialog>
+  </div>
+  <script src="charts.js"></script>
+  <script src="board.js"></script>
+</body>
+</html>
