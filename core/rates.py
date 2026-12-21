@@ -1,99 +1,55 @@
-"""Sovereign yield data access and calculations.
+"""Fixed Income panel using the same sovereign series and readers as the homepage."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timezone
 
-This module contains NO Streamlit UI: it fetches data, validates observations,
-and computes spreads. The application is responsible only for presentation.
+from core.markets import aligned_spread, download
+from core.universe import SOVEREIGNS
 
-Source: OECD monthly 10-year benchmark yields distributed through FRED.
-These are NOT live executable bond quotes.
-"""
-from datetime import date
-from io import StringIO
-
-import pandas as pd
-import requests
-
-# Display label, FRED series identifier, and geographical grouping.
-SERIES = [
-    ("UST 10Y", "IRLTLT01USM156N", "US"),
-    ("OAT 10Y", "IRLTLT01FRM156N", "Europe"),
-    ("BUND 10Y", "IRLTLT01DEM156N", "Bund"),
-    ("BONO 10Y", "IRLTLT01ESM156N", "Europe"),
-    ("OLO 10Y", "IRLTLT01BEM156N", "Europe"),
-    ("GILT 10Y", "IRLTLT01GBM156N", "UK"),
-    ("BTP 10Y", "IRLTLT01ITM156N", "Europe"),
+# Preserve the original seven instruments and their order on the bond page.
+PANEL = [
+    ("UST 10Y", "US", "US"),
+    ("OAT 10Y", "FR", "Europe"),
+    ("BUND 10Y", "DE", "Bund"),
+    ("BONO 10Y", "ES", "Europe"),
+    ("OLO 10Y", "BE", "Europe"),
+    ("GILT 10Y", "GB", "UK"),
+    ("BTP 10Y", "IT", "Europe"),
 ]
-
-FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+BY_COUNTRY = {inst.country: inst for inst in SOVEREIGNS}
 
 
 def fetch_sovereign_yields(as_of=None, max_age_days=75):
-    """Download the latest usable observation for each country.
+    """Load monthly histories independently, keeping partial results on failure."""
+    today = as_of or datetime.now(timezone.utc).date()
 
-    Returns one dictionary per series. Historical observations retain their
-    value and date, with stale=True, rather than masquerading as live quotes.
-    """
-    today = as_of or date.today()
-    results = []
-
-    for label, series_id, region in SERIES:
-        observation = {
-            "label": label, "region": region, "series_id": series_id,
-            "value": None, "date": None, "stale": False,
-        }
+    def load(entry):
+        label, code, region = entry
+        inst = BY_COUNTRY[code]
+        row = dict(label=label, region=region, source=inst.source, series_id=inst.symbol,
+                   value=None, date=None, stale=False, points=[])
         try:
-            # FRED serves CSV directly; no API key required for this endpoint.
-            response = requests.get(
-                FRED_CSV_URL,
-                params={"id": series_id, "cosd": "2025-01-01"},
-                timeout=8,
-                headers={"User-Agent": "FinanceBoard/1.0 educational analytics"},
-            )
-            response.raise_for_status()
-            frame = pd.read_csv(StringIO(response.text))
+            points = download(inst, today)
+            day, value = points[-1]
+            observed = date.fromisoformat(day)
+            row.update(points=points, date=observed, value=value,
+                       stale=(today - observed).days > max_age_days)
+        except Exception as exc:
+            row["error"] = type(exc).__name__
+        return row
 
-            # FRED CSV exports can label the observation date differently.
-            date_column = next(
-                (column for column in ("observation_date", "DATE") if column in frame.columns),
-                None,
-            )
-            if date_column is None or series_id not in frame.columns:
-                raise ValueError("Unexpected FRED CSV format")
-
-            # Missing observations (e.g. '.') become NaN and are discarded.
-            frame[date_column] = pd.to_datetime(frame[date_column], errors="coerce")
-            frame[series_id] = pd.to_numeric(frame[series_id], errors="coerce")
-            frame = frame.dropna(subset=[date_column, series_id]).sort_values(date_column)
-            if frame.empty:
-                raise ValueError("No valid observations")
-
-            latest = frame.iloc[-1]
-            observation["date"] = latest[date_column].date()
-            observation["stale"] = (today - observation["date"]).days > max_age_days
-            observation["value"] = float(latest[series_id])
-        except (requests.RequestException, ValueError, KeyError, IndexError, pd.errors.ParserError) as exc:
-            # Surface a concise diagnostic instead of silently returning N/A.
-            observation["error"] = f"{type(exc).__name__}: {str(exc)[:160]}"
-
-        results.append(observation)
-
-    return results
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return list(pool.map(load, PANEL))
 
 
 def add_bund_spreads(rates):
-    """Add spread_bp for European countries with an available Bund reference.
-
-    Yields are percentages, so a 1 percentage-point difference is 100 bp.
-    Countries outside the European comparison group get spread_bp=None.
-    """
-    bund = next((row["value"] for row in rates if row["region"] == "Bund"), None)
+    """Compute each spread on the most recent common month, never across dates."""
+    bund = next((r["points"] for r in rates if r["region"] == "Bund"), [])
     enriched = []
     for row in rates:
         item = dict(row)
-        value = item["value"]
-        item["spread_bp"] = (
-            (value - bund) * 100
-            if item["region"] == "Europe" and value is not None and bund is not None
-            else None
-        )
+        points = item.pop("points")
+        spread = aligned_spread(points, bund) if item["region"] == "Europe" else None
+        item["spread_bp"] = spread[1] if spread else None
+        item["spread_date"] = date.fromisoformat(spread[0]) if spread else None
         enriched.append(item)
     return enriched

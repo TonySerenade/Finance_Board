@@ -17,9 +17,13 @@ The French landing page tracks **113 series**. Use **Fixed Income** to open the 
 
 **Data conventions**
 
-Yahoo Finance via yfinance supplies daily Close observations without automatic dividend adjustment. Quotes may include an unfinished session. Commodity futures can roll between contracts. FRED supplies dated rates, credit and macro observations. Observation dates can differ from release dates. Annual inflation and growth compare equal calendar months. Payroll changes use consecutive months. Price changes are percentages, sovereign changes are basis points and macro changes are differences in displayed units.
+Yahoo Finance via yfinance supplies daily Close observations without automatic dividend adjustment. Quotes may include an unfinished session. Commodity futures can roll between contracts. The [ECB Data Portal](https://data.ecb.europa.eu/data/datasets/IRS) supplies monthly 10-year convergence yields for Germany, France, Italy, Spain and Belgium. Both dashboards use the same ECB IRS series. FRED supplies all 19 macro and credit indicators, the US Treasury curve and non-EU yields. Observation dates can differ from release dates. Annual inflation and growth compare equal calendar months. Payroll changes use consecutive months. Price changes are percentages, sovereign changes are basis points and macro changes are differences in displayed units.
 
-The shared background cache refreshes on demand after 15 minutes for Yahoo or 6 hours for FRED. The open dashboard polls while loading and every 15 minutes thereafter. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. Missing values remain blank. No simulated quotes are used in the app.
+The shared background cache refreshes on demand after 15 minutes for Yahoo or 6 hours for FRED and the ECB. The open dashboard polls while loading and every 15 minutes thereafter. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. Missing values remain blank. No simulated quotes are used in the app.
+
+**Provider setup**
+
+No key is required for the ECB SDMX service or FRED's public CSV downloads. If the server has a `FRED_API_KEY` environment variable, the app first requests the [FRED observations API](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) and falls back to FRED CSV on failure. Keep the key in server configuration and out of Git. The Streamlit host needs outbound HTTPS access to `data-api.ecb.europa.eu`, `fred.stlouisfed.org` and, when configured, `api.stlouisfed.org`. The app never sends the key to the browser.
 
 ### Bond pricing
 - Configure an individual fixed-rate bond: name, issuer, ISIN, face value, coupon, yield to maturity (YTM), issue date, maturity date, and annual or semiannual coupon frequency.
@@ -38,7 +42,7 @@ The shared background cache refreshes on demand after 15 minutes for Yahoo or 6 
 
 ### Sovereign Yield Board
 - Historical **10-year sovereign benchmark yields** for the US, France, Germany, Spain, Belgium, the UK, and Italy.
-- Data sourced from **OECD series distributed via FRED** (monthly observations; **not live quotes**).
+- Monthly data from **ECB** for the five EU countries and **OECD via FRED** for the US and UK.
 - European sovereign yield spreads versus the German Bund.
 - Observation dates, stale-data indicators, and source-series diagnostics.
 - Streamlit caching for up to **24 hours**, a manual refresh button, and a periodic panel rerun while the app remains connected. Data availability depends on the upstream provider.
@@ -101,11 +105,11 @@ Run the offline regression tests with `python -m unittest discover -s tests -v`.
 - Settlement is assumed to be **today** in the interface. On a coupon date, the coupon is treated as already paid.
 - Rate shocks are parallel shifts to the **bond's entered YTM**, not independent curve or credit-spread shocks.
 - P&L and DV01 are denominated in the same currency units as the entered face value; no FX, liquidity, carry, or transaction-cost modeling.
-- The original Fixed Income sovereign board shows **monthly historical benchmarks**, which may be stale or unavailable. Spreads may compare observations from different months.
+- The original Fixed Income sovereign board shows **monthly historical benchmarks**, which may be stale or unavailable. Spreads use only months available for both countries.
 
 ## Tech stack
 
-**Python · Streamlit · JavaScript · SVG · Pandas · Plotly · Requests · FRED/OECD · yfinance**
+**Python · Streamlit · JavaScript · SVG · Pandas · Plotly · Requests · ECB · FRED/OECD · yfinance**
 
 ## Roadmap
 

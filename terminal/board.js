@@ -95,7 +95,7 @@ function topBar(){
   $("#notice").innerHTML=!count&&!payload.pending?'Sources indisponibles. <button data-action="refresh">Réessayer</button> · Le module Fixed Income reste accessible.':"";
   const missing=rows.filter(r=>r.error&&!r.points.length).length;
   const old=rows.filter(r=>(r.error||r.stale)&&r.points.length).length;
-  $("footer").innerHTML=`<span><span class="dot ${old||missing?"accent":"up"}"></span>Yahoo Finance · FRED / OCDE · Données différées</span>
+  $("footer").innerHTML=`<span><span class="dot ${old||missing?"accent":"up"}"></span>Yahoo Finance · BCE · FRED · Données différées</span>
       ${missing||old?`<button class="accent" data-action="errors">${missing} indisponibles · ${old} anciennes ou en cache</button>`:""}
       <button data-action="info">${icon("info",14)}Sources & calculs</button>
       <button data-action="export">${icon("download",14)}Exporter CSV</button>`;
@@ -104,7 +104,7 @@ function topBar(){
 const columns={
   name:["Instrument",r=>r.name], price:["Dernier",level], delta:["Var. %",change],
   date:["Date",dateOf], prior:["Préc.",previous], unit:["Unité",r=>r.unit],
-  spread:["vs Bund",r=>r.spread?.[1]], trend:["Tendance",null],
+  source:["Source",r=>r.source], spread:["vs Bund",r=>r.spread?.[1]], trend:["Tendance",null],
   yield:["Taux",level], bp:["Δ pb",change], diff:["Écart",change],
   symbol:["Code",r=>r.key], favorite:["",null]
 };
@@ -114,6 +114,7 @@ function compactUnit(r,wide){
 function cell(r,k,wide) {
   switch(k){
     case "name":return `<span class="name">${r.group==="stocks"&&!wide?`<b>${r.key}</b>`:flag(r.country)}${r.name}${!wide&&(r.stale||r.error)?'<span class="accent">!</span>':""}</span>`;
+    case "source":return `<span class="muted">${r.source}</span>`;
     case "symbol":return `<span class="symbol">${r.key}</span>`;
     case "date":return dateText(r);
     case "price":return valueText(r)+(level(r)!=null?compactUnit(r,wide):"");
@@ -143,7 +144,7 @@ function table(data,cols,wide=false){
     const marker=state.sort?.key===k?(state.sort.dir===1?" ↑":" ↓"):"";
     return `<th>${wide&&read?`<button data-sort="${k}">${label}${marker}</button>`:label}</th>`;
   }).join("");
-  const body=data.map(r=>`<tr tabindex="0" data-key="${r.key}" class="${state.key===r.key?"selected":""}" title="${r.name} · ${r.unit} · ${dateLabel(dateOf(r),r.frequency)}${r.stale?" · Ancienne":""}${r.error?" · Source indisponible":""}">
+  const body=data.map(r=>`<tr tabindex="0" data-key="${r.key}" class="${state.key===r.key?"selected":""}" title="${r.name} · ${r.source} · ${r.unit} · ${dateLabel(dateOf(r),r.frequency)}${r.stale?" · Ancienne":""}${r.error?" · Source indisponible":""}">
       ${cols.map(k=>`<td>${cell(r,k,wide)}</td>`).join("")}</tr>`).join("");
   return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -187,7 +188,7 @@ function overview(){
       table(idx,priceCols)+foot(breadth,'<button data-page="indices">Tous les indices →</button>'),"indices")
     +hero()
     +panel("Taux souverains",choices("rates",filters.rates)+expand("rates"),
-      rateTable+foot(ust?"Trésor US · quotidien":"OCDE · mensuel · écarts en pb",'<button data-page="rates">Courbe US →</button>')
+      rateTable+foot(ust?"Trésor US · quotidien":"BCE / FRED · mensuel",'<button data-page="rates">Courbe US →</button>')
       +(ust?"":foot("Dernier mois commun",'<button data-action="info">Méthode</button>')),"yields")
     +panel("Actions",choices("stocks",filters.stocks.slice(1))+expand("stocks"),
       table(filtered("stocks",state.stocks).slice(0,8),priceCols)+foot("Devise locale",'<button data-page="stocks">Toutes les actions →</button>'),"stock")
@@ -213,7 +214,7 @@ function slope(a,b){
 }
 function detail(){
   const group=state.page, rates=group==="rates", data=sorted(filtered(group,state.filter));
-  const cols=rates?["name","yield","bp",state.filter==="UST"?"prior":"spread","date","trend","favorite"]:
+  const cols=rates?["name","yield","bp",state.filter==="UST"?"prior":"spread","date","source","trend","favorite"]:
     ["name","symbol","price","unit",["favorites","macro"].includes(group)?"diff":"delta","date","trend","favorite"];
   const head=choices("filter",filters[group])+`<button data-action="export" title="Exporter CSV">${icon("download")}</button>`;
   const curve=rates?panel("Courbe du Trésor US","<small>Rendements en %</small>",
@@ -243,10 +244,10 @@ function info(){
     <p><b>${r.name} · ${r.symbol}</b><br>${r.source} · ${frequencies[r.frequency]} · ${dateText(r)} · ${r.unit}
     ${r.spread?"<br>Écart au Bund au "+dateLabel(r.spread[0],"M"):""}</p>
     <p><b>Marchés</b> · Yahoo Finance via yfinance. Dernier Close quotidien disponible, sans ajustement automatique des dividendes. La séance peut être en cours. Les matières premières suivent les contrats à terme et peuvent intégrer des changements d’échéance.</p>
-    <p><b>Taux</b> · Rendements à 10 ans mensuels OCDE via FRED. Écart au Bund sur le dernier mois commun (* si différent du mois affiché). La courbe américaine utilise les taux quotidiens à maturité constante de FRED, alignés sur une date commune. 1 pb = 0,01 point de pourcentage.</p>
-    <p><b>Macro</b> · Période de référence FRED. Taux annuels calculés sur le même mois un an plus tôt. Emplois non agricoles en variation mensuelle, en milliers. PIB réel américain en variation trimestrielle annualisée. OAS en %.</p>
+    <p><b>Taux</b> · Taux à 10 ans mensuels de la BCE pour les pays de l’UE (séries de convergence IRS), de l’OCDE via FRED pour les autres pays. Écart au Bund sur le dernier mois commun (* si différent du mois affiché). La courbe américaine utilise les taux quotidiens à maturité constante de FRED, alignés sur une date commune. 1 pb = 0,01 point de pourcentage.</p>
+    <p><b>Macro</b> · Les 19 indicateurs macro et de crédit proviennent de FRED. La date indique la période de référence. Taux annuels calculés sur le même mois un an plus tôt. Emplois non agricoles en variation mensuelle, en milliers. PIB réel américain en variation trimestrielle annualisée. OAS en %.</p>
     <p><b>Variation</b> · Dernière valeur contre l’observation précédente. Les mini-courbes couvrent au plus 30 observations. Les statistiques concernent la série principale sur la période choisie. Comparaison en base 100 sur les dates communes uniquement.</p>
-    <p><b>Disponibilité</b> · Cache de 15 min pour les marchés et 6 h pour FRED. Le signe ! indique un échec de mise à jour ou une observation datant de plus de 5, 15, 75 ou 185 jours selon la fréquence quotidienne, hebdomadaire, mensuelle ou trimestrielle.</p>
+    <p><b>Disponibilité</b> · Cache de 15 min pour les marchés et 6 h pour FRED et la BCE. Le signe ! indique un échec de mise à jour ou une observation datant de plus de 5, 15, 75 ou 185 jours selon la fréquence quotidienne, hebdomadaire, mensuelle ou trimestrielle.</p>
     <p>Outil pédagogique · Données différées · / pour rechercher · Échap pour fermer.</p></div>`);
 }
 function search(mode){
