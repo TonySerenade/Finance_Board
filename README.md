@@ -1,10 +1,25 @@
-# Finance Board — Fixed Income Risk Terminal
+# Finance Board — Markets & Fixed Income
 
-A Python-based fixed income analytics dashboard built with **Streamlit**. Finance Board combines single-bond valuation, interest-rate risk analysis, scenario stress testing, and historical sovereign yield monitoring in a terminal-inspired interface.
+A **Streamlit** market overview and fixed-income analytics terminal. Finance Board combines single-bond valuation, interest-rate risk analysis, scenario stress testing, and historical sovereign yield monitoring in a terminal-inspired interface.
 
 > **Status:** Personal project under active development. Educational analytics, not a live trading or investment decision system.
 
 ## Features
+
+### Market overview
+
+The French landing page tracks **113 series**. Use **Fixed Income** to open the existing bond terminal at `/risk`. The bond engine remains usable if every market provider is offline.
+
+- 20 indices including VIX, 37 equities, 10 FX and dollar index series, 8 commodity futures.
+- Nine monthly sovereign 10-year benchmarks and a daily US Treasury curve from 3 months to 30 years. Bund spreads use the latest common month, with an asterisk if it differs from the displayed yield month. The US curve compares its most recent common date with the last common date at least 30 days earlier.
+- 19 macro and credit series covering inflation, employment, GDP, policy rates, retail sales, industrial production and credit spreads.
+- Select an instrument or press `/` to search. Filter and sort a market list, star instruments locally, inspect the chart, or compare two series of the same frequency on common dates rebased to 100. The toolbar exports full series history. The footer exports the current list or the entire universe from the overview.
+
+**Data conventions**
+
+Yahoo Finance via yfinance supplies daily Close observations without automatic dividend adjustment. Quotes may include an unfinished session. Commodity futures can roll between contracts. FRED supplies dated rates, credit and macro observations. Observation dates can differ from release dates. Annual inflation and growth compare equal calendar months. Payroll changes use consecutive months. Price changes are percentages, sovereign changes are basis points and macro changes are differences in displayed units.
+
+The shared background cache refreshes on demand after 15 minutes for Yahoo or 6 hours for FRED. The open dashboard polls while loading and every 15 minutes thereafter. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. Missing values remain blank. No simulated quotes are used in the app.
 
 ### Bond pricing
 - Configure an individual fixed-rate bond: name, issuer, ISIN, face value, coupon, yield to maturity (YTM), issue date, maturity date, and annual or semiannual coupon frequency.
@@ -63,15 +78,20 @@ Open the local address shown by Streamlit (typically `http://localhost:8501`).
 
 ```text
 Finance_Board/
-├── app.py                 # Streamlit interface, dashboards and charts
+├── app.py                 # Navigation and market component
+├── bond_terminal.py       # Bond dashboard and risk charts
+├── terminal/              # HTML, CSS and JavaScript, no build step
+├── tests/                 # Offline market-data regression tests
 ├── core/
+│   ├── markets.py         # Concurrent data access and transformations
+│   ├── universe.py        # Instruments, sources and units
 │   ├── pricing.py         # Bond cash flows, valuation and sensitivities
 │   └── rates.py           # Sovereign yield retrieval and Bund spreads
 ├── requirements.txt       # Python dependencies
 └── README.md
 ```
 
-The pricing engine and market-data logic are separated from the Streamlit presentation layer.
+Run the offline regression tests with `python -m unittest discover -s tests -v`. The data providers require internet access when running the app.
 
 ## Model conventions and limitations
 
@@ -81,11 +101,11 @@ The pricing engine and market-data logic are separated from the Streamlit presen
 - Settlement is assumed to be **today** in the interface. On a coupon date, the coupon is treated as already paid.
 - Rate shocks are parallel shifts to the **bond's entered YTM**, not independent curve or credit-spread shocks.
 - P&L and DV01 are denominated in the same currency units as the entered face value; no FX, liquidity, carry, or transaction-cost modeling.
-- The sovereign board shows **monthly historical benchmarks**, which may be stale or unavailable. Spreads may compare observations from different months.
+- The original Fixed Income sovereign board shows **monthly historical benchmarks**, which may be stale or unavailable. Spreads may compare observations from different months.
 
 ## Tech stack
 
-**Python · Streamlit · Pandas · Plotly · Requests · FRED/OECD data**
+**Python · Streamlit · JavaScript · SVG · Pandas · Plotly · Requests · FRED/OECD · yfinance**
 
 ## Roadmap
 
