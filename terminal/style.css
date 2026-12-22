@@ -246,3 +246,15 @@ dialog input {width:100%;padding:12px;border-bottom:1px solid var(--rule)}
 }
 .quote .num {white-space:nowrap}
 .quote strong {white-space:nowrap}
+.result:has(.diagnostic) {flex-wrap:wrap;row-gap:4px;white-space:normal}
+.diagnostic {width:100%;text-align:left;color:var(--orange);font:11px/1.5 var(--mono);overflow-wrap:anywhere}
+.sources {display:flex;align-items:center;gap:4px;padding:8px 10px;flex-wrap:wrap}
+.sources button {border:1px solid var(--rule);padding:5px 8px;font-size:11px;color:var(--soft);background:#10161d}
+.sources button[aria-pressed=true] {border-color:#805322;color:var(--orange);background:#291e11}
+.sources button:hover {border-color:var(--orange)}
+.provider {padding:0 13px 7px;font:11px var(--mono);color:var(--muted)}
+.provider .sources {padding:1px 0 6px}
+.provider>div:last-child {display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px}
+.provider a {color:var(--blue);text-decoration:none}
+.provider a:hover {text-decoration:underline}
+.details b {overflow-wrap:anywhere;min-width:0}

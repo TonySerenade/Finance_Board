@@ -78,7 +78,8 @@ function drawChart(row, other, period) {
   const w=box.clientWidth, h=box.clientHeight;
   if (pts.length<2 || w<120) {
     box.innerHTML=`<div class="empty">${row.pending && !pts.length?"Chargement des observations…":
-      other?"Comparaison indisponible sur cette période":"Historique insuffisant sur cette période"}</div>`;
+      other?"Comparaison indisponible sur cette période":
+      row.url&&row.points.length===1?"Un seul relevé public. Sélectionne l’autre source pour voir l’historique.":"Historique insuffisant sur cette période"}</div>`;
     box.onpointermove=null;
     return;
   }
@@ -128,7 +129,7 @@ function drawChart(row, other, period) {
       <circle cx="${x(n)}" cy="${y(a)}" r="3.5" stroke="white" fill="#ffa42b"/>
       ${other?`<circle cx="${x(n)}" cy="${y(b)}" r="3.5" stroke="white" fill="#65baff"/>`:""}`;
     tip.hidden=false;
-    tip.innerHTML=`${dateLabel(day,row.frequency)}<br><b class="accent">${row.key} ${num(a,precision)}</b>${other?`<br><b class="blue">${other.key} ${num(b)}</b>`:""}`;
+    tip.innerHTML=`${dateLabel(day,row.frequency)}${row.archived||row.archive_dates?.includes(day)?" · Archive":""}<br><b class="accent">${row.key} ${num(a,precision)}</b>${other?`<br><b class="blue">${other.key} ${num(b)}</b>`:""}`;
     tip.style.top="10px";
     tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x(n)+(x(n)>right/2?-tip.offsetWidth-12:12)))+"px";
   };

@@ -34,7 +34,7 @@ const storage="financeBoard.v1";
 let saved={};
 try {saved=JSON.parse(localStorage.getItem(storage))||{};} catch {}
 const state={
-  page:"home", key:saved.key||"SPX", favorites:new Set(Array.isArray(saved.favorites)?saved.favorites:[]),
+  official:{macro:false,rates:false}, page:"home", key:saved.key||"SPX", favorites:new Set(Array.isArray(saved.favorites)?saved.favorites:[]),
   compare:null, period:"3", sort:null, filter:"Tous", stocks:"US", cross:"Tous", macro:"Tous", rates:"10 ans"
 };
 function persist(){
@@ -46,7 +46,21 @@ const modal=$("#dialog");
 const star=r=>`<button class="star ${state.favorites.has(r.key)?"on":""}" data-star="${r.key}" title="Favoris" aria-label="Favori ${r.name}" aria-pressed="${state.favorites.has(r.key)}">${icon("star",15,state.favorites.has(r.key)?"currentColor":"none")}</button>`;
 const expand=page=>`<button class="expand" data-page="${page}" aria-label="Ouvrir ${screens[page]}" title="Ouvrir ${screens[page]}">${icon("expand",14)}</button>`;
 const valueText=r=>level(r)==null?(r.pending?"…":"—"):num(level(r),r.unit==="pers."?0:r.precision);
-const dateText=r=>`<span class="stamp ${r.stale||r.error?"stale":""}">${r.stale||r.error?"! ":""}${dateLabel(dateOf(r),r.frequency)}</span>`;
+const sourceLabel=r=>(r.via||r.source)+(r.archived?" · A":"");
+const isBenchmark=r=>r.group==="rates"&&r.key.endsWith("10M");
+function chooseSources(){
+  rows=payload.items.map(r=>r.te?.points.length&&!state.official[r.group]?r.te:r);
+  byKey=Object.fromEntries(rows.map(r=>[r.key,r]));
+}
+function sourceControl(group){
+  const rates=group==="rates", active=state.official[group];
+  const official=rates?"Mensuel · BCE / FRED":"Historique FRED";
+  return `<div class="sources" role="group" aria-label="Source des données">
+    <button data-provider="te" data-group="${group}" aria-pressed="${!active}">Trading Economics${rates?" · jour":""}</button>
+    <button data-provider="official" data-group="${group}" aria-pressed="${active}">${official}</button></div>`;
+}
+const statusText=r=>r.archived?"Archive":r.pending?"Chargement":r.error?(r.points.length?"En cache":"Indisponible"):r.stale?"Ancienne":"Disponible";
+const dateText=r=>`<span class="stamp ${r.archived||r.stale||r.error?"stale":""}">${r.archived?"A · ":r.stale||r.error?"! ":""}${dateLabel(dateOf(r),r.frequency)}</span>`;
 const delta=r=>`<span class="num ${color(change(r))}">${changeText(r,change(r))}</span>`;
 const panel=(title,controls,body,cls="")=>`<section class="panel ${cls}"><div class="panel-head"><h2>${title}</h2><div class="tools">${controls}</div></div>${body}</section>`;
 const foot=(left,right)=>`<div class="panel-foot"><span>${left}</span>${right}</div>`;
@@ -55,8 +69,8 @@ const groupRows=key=>rows.filter(r=>key==="cross"?["fx","commodities"].includes(
 function filtered(group,f){
   return groupRows(group).filter(r=>{
     if(f==="Tous") return true;
-    if(f==="UST") return r.frequency==="D";
-    if(f==="10 ans") return r.frequency==="M";
+    if(f==="UST") return r.group==="rates"&&!isBenchmark(r);
+    if(f==="10 ans") return isBenchmark(r);
     if(f==="FX") return r.group==="fx";
     if(f==="Matières") return r.group==="commodities";
     if(f==="Crédit") return ["HY","IG"].includes(r.key);
@@ -86,16 +100,21 @@ function clock(){
   refresh.innerHTML=wait?`<small>${wait}s</small>`:icon("refresh",16);
 }
 function topBar(){
-  const count=rows.filter(r=>r.points.length).length;
+  const count=rows.filter(r=>r.points.length&&!r.archived).length;
+  const archives=rows.filter(r=>r.archived).length;
   $("nav").innerHTML=Object.entries(screens).map(([k,label])=>`<button data-page="${k}" class="${state.page===k?"active":""}">${k==="favorites"?icon("star",14):""}${label}${k==="favorites"&&state.favorites.size?" ("+state.favorites.size+")":""}</button>`).join("")+
       `<button class="status" data-action="info"><span class="dot ${payload.pending||count<rows.length?"accent":"up"}"></span>${payload.pending?"CHARGEMENT": "DIFFÉRÉ"} · ${count}/${rows.length}</button>`;
   $("#tape").innerHTML=["SPX","NDX","CAC","US10","EURUSD","BRENT"].map(at).filter(Boolean).map(r=>
     `<button class="quote" data-key="${r.key}" title="${r.name} · ${dateLabel(dateOf(r))} · ${r.unit}">
-      <b>${r.name}${r.stale||r.error?" !":""}</b>${delta(r)}<strong>${valueText(r)}${level(r)!=null&&r.unit==="%"?"%":""}</strong>${spark(r)}</button>`).join("");
-  $("#notice").innerHTML=!count&&!payload.pending?'Sources indisponibles. <button data-action="refresh">Réessayer</button> · Le module Fixed Income reste accessible.':"";
+      <b>${r.name}${r.archived?" · A":r.stale||r.error?" !":""}</b>${delta(r)}<strong>${valueText(r)}${level(r)!=null&&r.unit==="%"?"%":""}</strong>${spark(r)}</button>`).join("");
+  const notices=[];
+  if(archives)notices.push(`<b>ARCHIVE · ${archives} séries</b> — valeurs marquées A, relevés des 21 et 22/12/2026. ${payload.pending?"Actualisation en cours…":"Vérifie les dates d’observation."}`);
+  if(rows.some(r=>r.error))notices.push('<button data-action="errors">Diagnostic des sources</button>');
+  if(!count&&!payload.pending)notices.push('<button data-action="refresh">Réessayer</button>');
+  $("#notice").innerHTML=notices.join(" &nbsp; ");
   const missing=rows.filter(r=>r.error&&!r.points.length).length;
-  const old=rows.filter(r=>(r.error||r.stale)&&r.points.length).length;
-  $("footer").innerHTML=`<span><span class="dot ${old||missing?"accent":"up"}"></span>Yahoo Finance · BCE · FRED · Données différées</span>
+  const old=rows.filter(r=>(r.archived||r.error||r.stale)&&r.points.length).length;
+  $("footer").innerHTML=`<span><span class="dot ${old||missing?"accent":"up"}"></span>Trading Economics · Yahoo Finance · BCE · FRED · Données différées</span>
       ${missing||old?`<button class="accent" data-action="errors">${missing} indisponibles · ${old} anciennes ou en cache</button>`:""}
       <button data-action="info">${icon("info",14)}Sources & calculs</button>
       <button data-action="export">${icon("download",14)}Exporter CSV</button>`;
@@ -104,7 +123,7 @@ function topBar(){
 const columns={
   name:["Instrument",r=>r.name], price:["Dernier",level], delta:["Var. %",change],
   date:["Date",dateOf], prior:["Préc.",previous], unit:["Unité",r=>r.unit],
-  source:["Source",r=>r.source], spread:["vs Bund",r=>r.spread?.[1]], trend:["Tendance",null],
+  source:["Source",sourceLabel], spread:["vs Bund",r=>r.spread?.[1]], trend:["Tendance",null],
   yield:["Taux",level], bp:["Δ pb",change], diff:["Écart",change],
   symbol:["Code",r=>r.key], favorite:["",null]
 };
@@ -113,8 +132,8 @@ function compactUnit(r,wide){
 }
 function cell(r,k,wide) {
   switch(k){
-    case "name":return `<span class="name">${r.group==="stocks"&&!wide?`<b>${r.key}</b>`:flag(r.country)}${r.name}${!wide&&(r.stale||r.error)?'<span class="accent">!</span>':""}</span>`;
-    case "source":return `<span class="muted">${r.source}</span>`;
+    case "name":return `<span class="name">${r.group==="stocks"&&!wide?`<b>${r.key}</b>`:flag(r.country)}${r.name}${!wide&&(r.archived||r.stale||r.error)?`<span class="accent">${r.archived?"A":"!"}</span>`:""}</span>`;
+    case "source":return `<span class="muted">${sourceLabel(r)}</span>`;
     case "symbol":return `<span class="symbol">${r.key}</span>`;
     case "date":return dateText(r);
     case "price":return valueText(r)+(level(r)!=null?compactUnit(r,wide):"");
@@ -122,7 +141,7 @@ function cell(r,k,wide) {
     case "delta":case "diff":return delta(r);
     case "bp":return `<span class="${color(change(r))}">${num(change(r),1,true)}</span>`;
     case "prior":return `<span class="muted">${num(previous(r),r.unit==="pers."?0:r.precision)}${previous(r)!=null?compactUnit(r,wide):""}</span>`;
-    case "spread":return r.key==="DE10M"?'<span class="muted">Réf.</span>':r.spread?`<span class="${r.spread[0]!==dateOf(r)?"accent":"blue"}" title="${dateLabel(r.spread[0],"M")}">${num(r.spread[1],0,true)} pb${r.spread[0]!==dateOf(r)?"*":""}</span>`:"—";
+    case "spread":return r.key==="DE10M"?'<span class="muted">Réf.</span>':r.spread?`<span class="${r.spread_archived||r.spread[0]!==dateOf(r)?"accent":"blue"}" title="${dateLabel(r.spread[0],r.frequency)}">${num(r.spread[1],0,true)} pb${r.spread_archived?" A":r.spread[0]!==dateOf(r)?"*":""}</span>`:"—";
     case "trend":return spark(r);
     case "unit":return `<span class="muted">${r.unit}</span>`;
     case "favorite":return star(r);
@@ -144,12 +163,16 @@ function table(data,cols,wide=false){
     const marker=state.sort?.key===k?(state.sort.dir===1?" ↑":" ↓"):"";
     return `<th>${wide&&read?`<button data-sort="${k}">${label}${marker}</button>`:label}</th>`;
   }).join("");
-  const body=data.map(r=>`<tr tabindex="0" data-key="${r.key}" class="${state.key===r.key?"selected":""}" title="${r.name} · ${r.source} · ${r.unit} · ${dateLabel(dateOf(r),r.frequency)}${r.stale?" · Ancienne":""}${r.error?" · Source indisponible":""}">
+  const body=data.map(r=>`<tr tabindex="0" data-key="${r.key}" class="${state.key===r.key?"selected":""}" title="${r.name} · ${sourceLabel(r)} · ${r.unit} · ${dateLabel(dateOf(r),r.frequency)}${r.stale?" · Ancienne":""}${r.error?" · Source indisponible":""}">
       ${cols.map(k=>`<td>${cell(r,k,wide)}</td>`).join("")}</tr>`).join("");
   return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function hero(){
   const r=at(state.key), other=at(state.compare);
+  const original=payload.items.find(item=>item.key===r.key);
+  const provider=original.te?`<div class="provider">${sourceControl(r.group)}
+    <div><span>${sourceLabel(r)} · ${r.points.length} obs.</span>
+    <a href="${original.te.url}" target="_blank" rel="noopener noreferrer">Graphique TE ↗</a></div></div>`:"";
   const pts=periodPoints(r,state.period), levels=pts.map(p=>p[1]);
   const variation=pts.length>1?change(r,pts[0][1]):null;
   const options=["M","Q"].includes(r.frequency)?[["12","1A"],["36","3A"],["60","5A"],["MAX","MAX"]]:
@@ -160,7 +183,7 @@ function hero(){
     `<div class="summary"><div class="row top"><h1>${r.name}</h1><span class="symbol">${r.key}</span>${star(r)}
       <span class="meta">${frequencies[r.frequency]} · ${dateText(r)}</span></div>
       <div class="row value"><strong>${valueText(r)}</strong><small>${r.unit}</small>${delta(r)}<small>vs préc.</small></div></div>
-      <div class="ranges">${ranges}<button class="compare" data-action="compare">${other?icon("close",13)+other.key:"+ Comparer"}</button></div>
+      ${provider}<div class="ranges">${ranges}<button class="compare" data-action="compare">${other?icon("close",13)+other.key:"+ Comparer"}</button></div>
       ${other?`<div class="legend"><span class="accent">━ ${r.key}</span><span class="blue">━ ${other.key}</span>Base 100</div>`:""}
       <div class="plot"></div><div class="stats">
       <div><small>Bas période</small><b>${bound(Math.min)}</b></div><div><small>Haut période</small><b>${bound(Math.max)}</b></div>
@@ -188,23 +211,23 @@ function overview(){
       table(idx,priceCols)+foot(breadth,'<button data-page="indices">Tous les indices →</button>'),"indices")
     +hero()
     +panel("Taux souverains",choices("rates",filters.rates)+expand("rates"),
-      rateTable+foot(ust?"Trésor US · quotidien":"BCE / FRED · mensuel",'<button data-page="rates">Courbe US →</button>')
-      +(ust?"":foot("Dernier mois commun",'<button data-action="info">Méthode</button>')),"yields")
+      rateTable+foot(ust?"Trésor US · quotidien":state.official.rates?"BCE / FRED · mensuel":"Trading Economics · jour",'<button data-page="rates">Courbe US →</button>')
+      +(ust?"":foot("Dernière date commune",'<button data-action="info">Méthode</button>')),"yields")
     +panel("Actions",choices("stocks",filters.stocks.slice(1))+expand("stocks"),
       table(filtered("stocks",state.stocks).slice(0,8),priceCols)+foot("Devise locale",'<button data-page="stocks">Toutes les actions →</button>'),"stock")
     +panel("Indicateurs macro",choices("macro",["Tous","US","Europe"])+expand("macro"),
-      table(macro.slice(0,8),["name","price","prior","date"])+foot("Période d’observation · FRED",'<button data-page="macro">Macro & crédit →</button>'),"macro")
+      table(macro.slice(0,8),["name","price","prior","date"])+foot(state.official.macro?"FRED":"Trading Economics",'<button data-page="macro">Macro & crédit →</button>'),"macro")
     +panel("FX & matières",choices("cross",filters.cross)+expand("cross"),
       table(cross.slice(0,8),priceCols)+foot("Change · contrats à terme",'<button data-page="cross">Tout afficher →</button>'),"cross")
   }</div>`;
 }
 function instrumentInfo(r){
   const fields=[
-    ["Identifiant",r.symbol],["Source",r.source],["Fréquence",frequencies[r.frequency]],
+    ["Identifiant",r.symbol],["Source",sourceLabel(r)],["Fréquence",frequencies[r.frequency]],
     ["Observation",dateText(r)],["Valeur précédente",num(previous(r),r.precision)+" "+r.unit],
-    ["Statut",r.error?(r.points.length?"En cache":"Indisponible"):r.pending?"Chargement":r.stale?"Ancienne":"Disponible"]
+    ["Statut",statusText(r)]
   ];
-  if(r.spread) fields.push(["Écart au Bund · "+dateLabel(r.spread[0],"M"),num(r.spread[1],1,true)+" pb"]);
+  if(r.spread) fields.push(["Écart au Bund · "+dateLabel(r.spread[0],r.frequency),num(r.spread[1],1,true)+" pb"]);
   return panel("Fiche instrument",star(r),`<div class="details">${fields.map(([name,v])=>`<span>${name}</span><b>${v}</b>`).join("")}</div>`,"info");
 }
 function slope(a,b){
@@ -215,11 +238,12 @@ function slope(a,b){
 function detail(){
   const group=state.page, rates=group==="rates", data=sorted(filtered(group,state.filter));
   const cols=rates?["name","yield","bp",state.filter==="UST"?"prior":"spread","date","source","trend","favorite"]:
-    ["name","symbol","price","unit",["favorites","macro"].includes(group)?"diff":"delta","date","trend","favorite"];
+    ["name","symbol","price","unit",["favorites","macro"].includes(group)?"diff":"delta","date",...(group==="macro"?["source"]:[]),"trend","favorite"];
   const head=choices("filter",filters[group])+`<button data-action="export" title="Exporter CSV">${icon("download")}</button>`;
+  const picker=(rates&&state.filter!=="UST"||group==="macro"&&state.filter!=="Crédit")?sourceControl(group):"";
   const curve=rates?panel("Courbe du Trésor US","<small>Rendements en %</small>",
     curveChart(filtered("rates","UST"))+foot("10 ans − 2 ans",slope("US10","US2"))+foot("30 ans − 5 ans",slope("US30","US5"))):"";
-  return `<div class="detail">${panel(screens[group],head,table(data,cols,true)+foot(data.length+" séries",'<button data-action="info">Sources & calculs</button>'))}
+  return `<div class="detail">${panel(screens[group],head,picker+table(data,cols,true)+foot(data.length+" séries",'<button data-action="info">Sources & calculs</button>'))}
     <aside>${hero()}${curve||instrumentInfo(at(state.key))}</aside></div>`;
 }
 function render(reset=false){
@@ -241,13 +265,15 @@ function showDialog(title,html){
 function info(){
   const r=at(state.key);
   showDialog("Sources & calculs",`<div class="method">
-    <p><b>${r.name} · ${r.symbol}</b><br>${r.source} · ${frequencies[r.frequency]} · ${dateText(r)} · ${r.unit}
-    ${r.spread?"<br>Écart au Bund au "+dateLabel(r.spread[0],"M"):""}</p>
+    <p><b>${r.name} · ${r.symbol}</b><br>${sourceLabel(r)} · ${frequencies[r.frequency]} · ${dateText(r)} · ${r.unit}
+    ${r.spread?"<br>Écart au Bund au "+dateLabel(r.spread[0],r.frequency):""}</p>
     <p><b>Marchés</b> · Yahoo Finance via yfinance. Dernier Close quotidien disponible, sans ajustement automatique des dividendes. La séance peut être en cours. Les matières premières suivent les contrats à terme et peuvent intégrer des changements d’échéance.</p>
-    <p><b>Taux</b> · Taux à 10 ans mensuels de la BCE pour les pays de l’UE (séries de convergence IRS), de l’OCDE via FRED pour les autres pays. Écart au Bund sur le dernier mois commun (* si différent du mois affiché). La courbe américaine utilise les taux quotidiens à maturité constante de FRED, alignés sur une date commune. 1 pb = 0,01 point de pourcentage.</p>
-    <p><b>Macro</b> · Les 19 indicateurs macro et de crédit proviennent de FRED. La date indique la période de référence. Taux annuels calculés sur le même mois un an plus tôt. Emplois non agricoles en variation mensuelle, en milliers. PIB réel américain en variation trimestrielle annualisée. OAS en %.</p>
+    <p><b>Trading Economics</b> · Les pages publiques donnent les dernières publications de 16 indicateurs et les cotations à 10 ans de 9 pays. Les séries se complètent à chaque relevé pendant la session du serveur. Le dépôt BCE est daté de la décision. Les cours du jour peuvent encore évoluer. Le bouton de source bascule tout le tableau et son graphique.</p>
+    <p><b>Historique des taux</b> · Taux à 10 ans mensuels de la BCE pour les pays de l’UE (séries de convergence IRS), de l’OCDE via FRED pour les autres pays. Écart au Bund sur la dernière date commune de la même source (* si différente de la date affichée). La courbe américaine utilise les taux quotidiens à maturité constante de FRED, alignés sur une date commune. 1 pb = 0,01 point de pourcentage.</p>
+    <p><b>Macro</b> · FRED fournit les historiques complémentaires, le taux d’inflation implicite et les deux spreads de crédit. La date indique la période de référence. Taux annuels calculés sur le même mois un an plus tôt. Emplois non agricoles en variation mensuelle, en milliers. PIB réel américain en variation trimestrielle annualisée. OAS en %.</p>
     <p><b>Variation</b> · Dernière valeur contre l’observation précédente. Les mini-courbes couvrent au plus 30 observations. Les statistiques concernent la série principale sur la période choisie. Comparaison en base 100 sur les dates communes uniquement.</p>
-    <p><b>Disponibilité</b> · Cache de 15 min pour les marchés et 6 h pour FRED et la BCE. Le signe ! indique un échec de mise à jour ou une observation datant de plus de 5, 15, 75 ou 185 jours selon la fréquence quotidienne, hebdomadaire, mensuelle ou trimestrielle.</p>
+    <p><b>Archive (A)</b> · En attendant une première réponse, ou en cas d’échec, les relevés du 21/12/2026 (FRED et UE) et du 22/12/2026 (Trading Economics) fournissent un historique limité. Les points archivés apparaissent dans les infobulles et les exports. Les taux UE archivés proviennent de publications des séries de convergence BCE et Eurostat. Un écart marqué A utilise au moins une observation archivée.</p>
+    <p><b>Disponibilité</b> · Cache de 15 min pour Trading Economics et les marchés et 6 h pour FRED et la BCE. Le signe ! indique un échec de mise à jour ou une observation datant de plus de 5, 15, 75 ou 185 jours selon la fréquence quotidienne, hebdomadaire, mensuelle ou trimestrielle.</p>
     <p>Outil pédagogique · Données différées · / pour rechercher · Échap pour fermer.</p></div>`);
 }
 function search(mode){
@@ -256,14 +282,20 @@ function search(mode){
     '<input aria-label="Rechercher" placeholder="Nom, ticker, pays ou série…" autocomplete="off"><div id="results"></div>');
   const input=modal.querySelector("input");
   const normalize=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
-  const candidates=rows.filter(r=>issues?(r.stale||r.error):!compare||(r.key!==state.key&&r.frequency===at(state.key).frequency));
+  const candidates=rows.filter(r=>issues?(r.archived||r.stale||r.error):!compare||(r.key!==state.key&&r.frequency===at(state.key).frequency));
   let index=0;
   input.oninput=()=>{
     const query=normalize(input.value);
     const results=candidates.filter(r=>[r.name,r.key,r.country,r.symbol].some(v=>normalize(v).includes(query)));
     index=0;
     $("#results").innerHTML=results.map((r,i)=>`<button class="result ${i?"":"focus"}" data-${compare?"compare":"key"}="${r.key}">${flag(r.country)}<b class="symbol">${r.key}</b>${r.name}
-       <span class="meta">${issues?(r.error?(r.points.length?"Cache":"Indisponible"):"Ancienne"):r.symbol} · ${dateText(r)}</span></button>`).join("")||'<div class="empty">Aucun résultat</div>';
+       <span class="meta">${issues?statusText(r):r.symbol} · ${dateText(r)}</span></button>`).join("")||'<div class="empty">Aucun résultat</div>';
+    if(issues)$("#results").querySelectorAll(".result").forEach((el,i)=>{
+      const r=results[i], detail=document.createElement("small");
+      detail.className="diagnostic";
+      detail.textContent=[sourceLabel(r),r.error||statusText(r),dateLabel(dateOf(r),r.frequency)].join(" · ");
+      el.appendChild(detail);
+    });
     $("#results").scrollTop=0;
   };
   input.onkeydown=e=>{
@@ -283,9 +315,9 @@ function search(mode){
 function download(history){
   const r=at(state.key);
   const data=state.page==="home"?rows:sorted(filtered(state.page,state.filter));
-  const fields=history?[["Code","Date","Valeur","Unité","Source","Série"],...r.points.map(([d,v])=>[r.key,d,v,r.unit,r.source,r.symbol])]:
-    [["Code","Nom","Zone","Date","Valeur","Unité","Précédent","Source","Série","Fréquence","Écart Bund (pb)","Date écart","Statut"],
-    ...data.map(t=>[t.key,t.name,t.country,dateOf(t),level(t),t.unit,previous(t),t.source,t.symbol,frequencies[t.frequency],t.spread?.[1],t.spread?.[0],t.error?"Erreur source":t.stale?"Ancienne":t.pending?"Chargement":"OK"])];
+  const fields=history?[["Code","Date","Valeur","Unité","Source","Série"],...r.points.map(([d,v])=>[r.key,d,v,r.unit,sourceLabel(r)+(!r.archived&&r.archive_dates?.includes(d)?" · A":""),r.symbol])]:
+    [["Code","Nom","Zone","Date","Valeur","Unité","Précédent","Source","Série","Fréquence","Écart Bund (pb)","Date écart","Statut écart","Statut"],
+    ...data.map(t=>[t.key,t.name,t.country,dateOf(t),level(t),t.unit,previous(t),sourceLabel(t),t.symbol,frequencies[t.frequency],t.spread?.[1],t.spread?.[0],t.spread_archived?"Archive":"",statusText(t)])];
   const quote=v=>'"'+String(v??"").replaceAll('"','""')+'"';
   const csv=fields.map(row=>row.map(v=>quote(typeof v==="number"?String(v).replace(".",","):v)).join(";")).join("\r\n");
   const link=document.createElement("a");
@@ -325,6 +357,12 @@ document.addEventListener("click",e=>{
       case "close":return modal.close();
       case "history":case "export":return download(d.action==="history");
     }
+  }else if(d.provider){
+    state.official[d.group]=d.provider==="official";
+    chooseSources();
+    state.compare=null;
+    state.sort=null;
+    state.period=["M","Q"].includes(at(state.key).frequency)?"36":"3";
   }else if(d.star){
     if(state.favorites.has(d.star)) state.favorites.delete(d.star);
     else state.favorites.add(d.star);
@@ -372,14 +410,13 @@ window.addEventListener("message",e=>{
 function updateSnapshot(snapshot){
   const first=!rows.length;
   payload=snapshot;
-  rows=payload.items;
-  byKey=Object.fromEntries(rows.map(r=>[r.key,r]));
+  chooseSources();
   if(!Object.hasOwn(byKey,state.key)) state.key="SPX";
   if(first&&["Q","M"].includes(at(state.key).frequency))state.period="36";
   if(payload.cooldown)refreshUntil=Date.now()+1000*payload.cooldown;
   render();
   clearTimeout(pollTimer);
-  pollTimer=setTimeout(()=>notifyHost("poll"),payload.pending?2200:900000);
+  pollTimer=setTimeout(()=>notifyHost("poll"),payload.pending?2200:rows.some(r=>r.error)?300000:900000);
 }
 clock();
 setInterval(clock,1000);

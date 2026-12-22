@@ -11,19 +11,42 @@ A **Streamlit** market overview and fixed-income analytics terminal. Finance Boa
 The French landing page tracks **113 series**. Use **Fixed Income** to open the existing bond terminal at `/risk`. The bond engine remains usable if every market provider is offline.
 
 - 20 indices including VIX, 37 equities, 10 FX and dollar index series, 8 commodity futures.
-- Nine monthly sovereign 10-year benchmarks and a daily US Treasury curve from 3 months to 30 years. Bund spreads use the latest common month, with an asterisk if it differs from the displayed yield month. The US curve compares its most recent common date with the last common date at least 30 days earlier.
+- Nine sovereign 10-year benchmarks with separate daily and monthly histories and a daily US Treasury curve from 3 months to 30 years. Bund spreads use the latest common date for the selected source, with an asterisk if it differs from the displayed yield date. The US curve compares its most recent common date with the last common date at least 30 days earlier.
 - 19 macro and credit series covering inflation, employment, GDP, policy rates, retail sales, industrial production and credit spreads.
 - Select an instrument or press `/` to search. Filter and sort a market list, star instruments locally, inspect the chart, or compare two series of the same frequency on common dates rebased to 100. The toolbar exports full series history. The footer exports the current list or the entire universe from the overview.
 
+**Trading Economics without a key**
+
+The **Macro** and **Taux souverains → 10 ans** views default to [Trading Economics](https://tradingeconomics.com/). The server reads public English publication calendars and tables for 16 macro series and nine 10-year yields. Dates, units and sources appear in the terminal. **Graphique TE** opens the provider's page. No API credentials, cookies or proxy are required.
+
+- The public pages show a limited set of releases and quotes. They can change or refuse requests. The app keeps dated observations in memory across refreshes and replaces revisions for the same period. It ignores blank actuals, future releases and forecast columns. The ECB deposit rate is dated by announcement in this view.
+- Select **Historique FRED** or **Mensuel · BCE / FRED** to switch the table, graph and CSV together. These histories remain separate from the public Trading Economics data. A monthly average and a daily yield are different observations. The Treasury curve, breakeven inflation and both credit series remain on FRED.
+- When data cannot load, **A** marks a dated archive and **Diagnostic des sources** reports the failure. The archive is limited. It does not update on its own. Full Trading Economics API histories are not part of this keyless integration.
+
 **Data conventions**
 
-Yahoo Finance via yfinance supplies daily Close observations without automatic dividend adjustment. Quotes may include an unfinished session. Commodity futures can roll between contracts. The [ECB Data Portal](https://data.ecb.europa.eu/data/datasets/IRS) supplies monthly 10-year convergence yields for Germany, France, Italy, Spain and Belgium. Both dashboards use the same ECB IRS series. FRED supplies all 19 macro and credit indicators, the US Treasury curve and non-EU yields. Observation dates can differ from release dates. Annual inflation and growth compare equal calendar months. Payroll changes use consecutive months. Price changes are percentages, sovereign changes are basis points and macro changes are differences in displayed units.
+Yahoo Finance via yfinance supplies daily Close observations without automatic dividend adjustment. Quotes may include an unfinished session. Commodity futures can roll between contracts. The [ECB Data Portal](https://data.ecb.europa.eu/data/datasets/IRS) supplies monthly 10-year convergence yields for Germany, France, Italy, Spain and Belgium. Fixed Income and the monthly view share the same ECB IRS series. FRED supplies the alternative histories for the 19 macro and credit indicators, the US Treasury curve and non-EU monthly yields. Observation dates can differ from release dates. Annual inflation and growth compare equal calendar months. Payroll changes use consecutive months. Price changes are percentages, sovereign changes are basis points and macro changes are differences in displayed units.
 
-The shared background cache refreshes on demand after 15 minutes for Yahoo or 6 hours for FRED and the ECB. The open dashboard polls while loading and every 15 minutes thereafter. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. Missing values remain blank. No simulated quotes are used in the app.
+The shared background cache refreshes on demand after 15 minutes for Yahoo and Trading Economics or 6 hours for FRED and the ECB. The open dashboard polls while loading, retries failed series after five minutes (15 minutes for Trading Economics) and otherwise checks every 15 minutes. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. The source diagnostics show HTTP status codes or the failure type without exposing request URLs. The app uses no simulated quotes.
 
 **Provider setup**
 
+Allow outbound HTTPS to `tradingeconomics.com` for current public observations. The shared reader uses one worker, spaces request starts by at least one second and pauses for at least 15 minutes on HTTP 401, 403 or 429.
+
 No key is required for the ECB SDMX service or FRED's public CSV downloads. If the server has a `FRED_API_KEY` environment variable, the app first requests the [FRED observations API](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) and falls back to FRED CSV on failure. Keep the key in server configuration and out of Git. The Streamlit host needs outbound HTTPS access to `data-api.ecb.europa.eu`, `fred.stlouisfed.org` and, when configured, `api.stlouisfed.org`. The app never sends the key to the browser.
+
+If a FRED CSV fails, the server reads the [public observation table](https://fred.stlouisfed.org/data/UNRATE) for the corresponding series. If the ECB endpoint fails, the server checks the [Eurostat monthly convergence dataset](https://ec.europa.eu/eurostat/databrowser/view/irt_lt_mcby_m/default/table) at `ec.europa.eu`. Eurostat [documents the ECB collection process](https://ec.europa.eu/eurostat/cache/metadata/en/irt_lt_mcby_esms.htm). A single country and monthly frequency are required.
+
+**Historical reference data**
+
+The dashboard marks archived observations and derived spreads with **A**. When no successful download exists, these values appear during loading or on failure. Each successful series replaces its reference independently. The reference does not provide complete chart history. Select **Diagnostic des sources** to see failed downloads. The archive is never counted as a successful refresh.
+
+The file `core/trading_economics.json` contains the public paths on `https://tradingeconomics.com/`, labels and a short reference extract collected on 22 December 2026. Data come from the individual releases, related indicators and 10Y quote tables. The French and German harmonised figures were also checked against the related tables for [France](https://tradingeconomics.com/france/services-inflation) and [Germany](https://tradingeconomics.com/germany/inflation-cpi). Historical quotes may be intraday and rounded. Differences reflect the displayed observations, not necessarily closing prices. Archived points retained alongside newer downloads are identified in chart tooltips and history exports.
+
+The file `core/reference_2026-12-21.json` contains a small historical extract in display units, keyed by provider series ID. Each pair is an observation date and value. The extract is disabled for as-of dates earlier than 21 December 2026.
+
+- FRED observations were taken from the individual [FRED](https://fred.stlouisfed.org/) data tables at `https://fred.stlouisfed.org/data/{series_id}` and the corresponding series pages. The extract includes the last four available observations after applying the transformations in `core/universe.py`. Annual growth and monthly payroll changes are already computed. Missing year-ago observations are skipped.
+- EU observations cover October and November 2026. The October ECB [IRS publication](https://nvdium.com/en/articles/949809482) and November [Eurostat figures compiled by 500metrics](https://500metrics.com/government-debt) are historical snapshots of the same convergence series. The online readers query the ECB and Eurostat directly. The archive is for educational use and can differ from subsequent revisions.
 
 ### Bond pricing
 - Configure an individual fixed-rate bond: name, issuer, ISIN, face value, coupon, yield to maturity (YTM), issue date, maturity date, and annual or semiannual coupon frequency.
@@ -45,7 +68,7 @@ No key is required for the ECB SDMX service or FRED's public CSV downloads. If t
 - Monthly data from **ECB** for the five EU countries and **OECD via FRED** for the US and UK.
 - European sovereign yield spreads versus the German Bund.
 - Observation dates, stale-data indicators, and source-series diagnostics.
-- Streamlit caching for up to **24 hours**, a manual refresh button, and a periodic panel rerun while the app remains connected. Data availability depends on the upstream provider.
+- The same shared six-hour rates cache as the overview. The panel checks the cache every 15 seconds and supports manual refresh.
 
 ## Getting started
 
@@ -83,14 +106,18 @@ Open the local address shown by Streamlit (typically `http://localhost:8501`).
 ```text
 Finance_Board/
 ├── app.py                 # Navigation and market component
+├── market_cache.py        # Shared Streamlit resource for both pages
 ├── bond_terminal.py       # Bond dashboard and risk charts
 ├── terminal/              # HTML, CSS and JavaScript, no build step
 ├── tests/                 # Offline market-data regression tests
 ├── core/
 │   ├── markets.py         # Concurrent data access and transformations
+│   ├── trading_economics.py  # Public calendars, related indicators and yields
+│   ├── trading_economics.json # Public paths and dated fallback observations
+│   ├── provider_fallbacks.py  # Alternate transports and archive metadata
 │   ├── universe.py        # Instruments, sources and units
 │   ├── pricing.py         # Bond cash flows, valuation and sensitivities
-│   └── rates.py           # Sovereign yield retrieval and Bund spreads
+│   └── rates.py           # Fixed Income view of the shared rates snapshot
 ├── requirements.txt       # Python dependencies
 └── README.md
 ```

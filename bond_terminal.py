@@ -5,16 +5,8 @@ import streamlit as st
 import plotly.graph_objects as go
 from core.pricing import Bond, analyze_bond
 
-from core.rates import fetch_sovereign_yields, add_bund_spreads
-
-
-# Cache network calls for 24 hours. Streamlit-specific caching belongs in the UI.
-@st.cache_data(ttl=86400, show_spinner=False)
-def load_yields():
-    rates = add_bund_spreads(fetch_sovereign_yields())
-    if not any(row["value"] is not None for row in rates):
-        raise RuntimeError("No sovereign data available.")
-    return rates
+from core.rates import PANEL_KEYS, panel_rates
+from market_cache import feed
 
 
 st.markdown(":orange[● FI ANALYTICS] / :blue[MARKET DATA] / :green[RISK ENGINE]")
@@ -22,39 +14,36 @@ st.title("FIXED INCOME  /  RISK TERMINAL")
 st.caption(f"FIXED INCOME  /  SINGLE NAME ANALYTICS   •   AS OF {date.today():%d %b %Y}")
 st.divider()
 
-@st.fragment(run_every="24h")
+@st.fragment(run_every="15s")
 def sovereign_rates_board():
-    """Refresh this market panel while the browser stays connected.
-
-    Streamlit cache avoids repeated downloads between refreshes.
-    """
+    """Only poll the in-memory state. The shared feed manages network deadlines."""
     st.markdown("### :orange[01 /] SOVEREIGN YIELD BOARD")
-    st.caption("Monthly 10Y benchmarks • ECB for EU countries • FRED for US and UK • cached up to 24h")
-    if st.button("Refresh rates", key="refresh_market_rates"):
-        load_yields.clear()
-    with st.spinner("Loading ECB and FRED yields..."):
-        try:
-            rates = load_yields()
-        except RuntimeError:
-            rates = st.session_state.get("last_good_sovereign_rates", [])
-            if not rates:
-                st.warning("Sovereign data unavailable. Bond analytics remain available below.")
-                return
-            st.warning("ECB and FRED unavailable. Showing the previous snapshot.")
-        else:
-            st.session_state["last_good_sovereign_rates"] = rates
-    if any(r["value"] is None for r in rates):
-        st.caption("Some series are unavailable. See source details below or refresh rates.")
+    st.caption("Monthly 10Y benchmarks • ECB for EU countries • FRED for US and UK")
+    refresh = st.button("Refresh rates", key="refresh_market_rates")
+    snapshot = feed().snapshot(refresh=refresh, keys=PANEL_KEYS)
+    rates = panel_rates(snapshot)
+    if snapshot["pending"]:
+        st.caption("Updating sovereign yields…")
+    if any(r["archived"] for r in rates):
+        st.warning("ARCHIVE marks historical reference data from 21 Dec 2026. Check each observation month.")
+    if any(r["error"] for r in rates):
+        st.caption("Some updates failed. See source details below.")
     columns = st.columns(len(rates), gap="small")
     for column, rate in zip(columns, rates):
         value = rate["value"]
         with column:
             with st.container(border=True):
                 st.metric(rate["label"], f"{value:.2f}%" if value is not None else "N/A")
-            if rate["stale"] and value is not None:
+            if rate["archived"]:
+                st.caption(":orange[ARCHIVE]")
+            elif rate["error"] and value is not None:
+                st.caption(":orange[CACHED]")
+            elif rate["stale"] and value is not None:
                 st.caption(":orange[HISTORICAL / STALE]")
             if rate["spread_bp"] is not None:
                 st.caption(f"{rate['spread_bp']:+.0f} bp vs Bund")
+                if rate["spread_archived"]:
+                    st.caption(":orange[ARCHIVED SPREAD]")
                 if rate["spread_date"] != rate["date"]:
                     st.caption(f"Spread as of {rate['spread_date']:%Y-%m}")
             elif rate["region"] == "Bund":
@@ -66,11 +55,13 @@ def sovereign_rates_board():
     with st.expander("Source series and observation dates"):
         st.dataframe(pd.DataFrame([
             {
-                "Country": r["label"], "Source": "ECB" if r["source"] == "BCE" else r["source"],
+                "Country": r["label"], "Source": r["source"],
                 "Series": r["series_id"],
                 "Observation": r["date"].strftime("%Y-%m") if r["date"] else "N/A",
                 "Spread month": r["spread_date"].strftime("%Y-%m") if r["spread_date"] else "—",
-                "Status": "Stale" if r["stale"] else ("OK" if r["value"] is not None else "Unavailable"),
+                "Status": ("Archive" if r["archived"] else "Loading" if r["pending"] else
+                           "Unavailable" if r["value"] is None else "Cached" if r["error"] else
+                           "Stale" if r["stale"] else "OK"),
                 "Error": r.get("error", ""),
             }
             for r in rates
