@@ -13,7 +13,7 @@ from core.markets import (
     ECB_DATA_URL, FRED_API_URL, FRED_CSV_URL, MarketFeed, aligned_spread,
     download, history, read_ecb, read_fred,
 )
-from core.rates import add_bund_spreads, fetch_sovereign_yields
+from core.rates import PANEL_KEYS, panel_rates
 from core.pricing import price_bond
 from core.universe import MACRO, SOVEREIGNS, UNIVERSE
 
@@ -100,20 +100,26 @@ class MarketDataTests(unittest.TestCase):
         self.assertEqual(get.call_args.args[0], FRED_CSV_URL)
         self.assertNotIn("api_key", get.call_args.kwargs["params"])
 
-    @patch("core.rates.download")
-    def test_fixed_income_panel_sources_and_partial_outage(self, fetch):
-        def fake(inst, day):
+    def test_fixed_income_panel_sources_and_partial_outage(self):
+        def fake(inst):
             if inst.country == "IT":
                 raise TimeoutError
             if inst.country == "DE":
                 return [["2026-01-01", 2.7]]
             return [["2026-01-01", 3.5], ["2026-02-01", 3.9]]
 
-        fetch.side_effect = fake
-        panel = add_bund_spreads(fetch_sovereign_yields(TODAY))
-        items = {r["label"]: r for r in panel}
+        feed = MarketFeed(fetch=fake)
+        for pool in feed.pools.values():
+            self.addCleanup(pool.shutdown)
+        with patch("core.markets.reference", return_value=[]), self.assertLogs("core.markets"):
+            end = monotonic() + 2
+            while (snapshot := feed.snapshot(keys=PANEL_KEYS))["pending"] and monotonic() < end:
+                sleep(.01)
+            self.assertEqual(snapshot["pending"], 0)
+        self.assertEqual(len(snapshot["items"]), 7)
+        items = {r["label"]: r for r in panel_rates(snapshot)}
         self.assertEqual(len(items), 7)
-        self.assertEqual(items["OAT 10Y"]["source"], "BCE")
+        self.assertEqual(items["OAT 10Y"]["source"], "ECB")
         self.assertEqual(items["UST 10Y"]["source"], "FRED")
         self.assertEqual(items["OAT 10Y"]["value"], 3.9)
         self.assertEqual(items["OAT 10Y"]["spread_bp"], 80)
