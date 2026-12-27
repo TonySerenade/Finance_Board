@@ -25,8 +25,8 @@ for(const [country,colors] of Object.entries({FR:["#2256b6","white","#e74a56"],I
   const vertical=["FR","IT","BE"].includes(country);
   flags[country]=colors.map((c,i)=>`<rect fill="${c}" x="${vertical?6*i:0}" y="${vertical?0:4*i}" width="${vertical?6:18}" height="${vertical?12:4}"/>`).join("");
 }
-const flag=c=>flags[c]?`<svg class="flag" role="img" aria-label="${c}" viewBox="0 0 18 12">${flags[c]}</svg>`:`<span class="flag">${c}</span>`;
-const screens={home:"Vue d’ensemble",indices:"Indices",stocks:"Actions",rates:"Taux souverains",macro:"Macro",cross:"Devises & matières",favorites:"Favoris"};
+const flag=c=>c==="XX"?'<span class="symbol">◈</span>':flags[c]?`<svg class="flag" role="img" aria-label="${c}" viewBox="0 0 18 12">${flags[c]}</svg>`:`<span class="flag">${c}</span>`;
+const screens={home:"Vue d’ensemble",portfolio:"Portefeuille",news:"Actualités",indices:"Indices",stocks:"Actions",etf:"ETF",rates:"Taux souverains",macro:"Macro",cross:"FX, matières & crypto",favorites:"Favoris"};
 const frequencies={D:"Quotidien",W:"Hebdomadaire",M:"Mensuel",Q:"Trimestriel"};
 const regions={US:"US",CA:"US",BR:"US",JP:"Asie",HK:"Asie",TW:"Asie",KR:"Asie",CN:"Asie",IN:"Asie",AU:"Asie"};
 const region=r=>regions[r.country]||"Europe";
@@ -65,13 +65,14 @@ const delta=r=>`<span class="num ${color(change(r))}">${changeText(r,change(r))}
 const panel=(title,controls,body,cls="")=>`<section class="panel ${cls}"><div class="panel-head"><h2>${title}</h2><div class="tools">${controls}</div></div>${body}</section>`;
 const foot=(left,right)=>`<div class="panel-foot"><span>${left}</span>${right}</div>`;
 const choices=(key,values)=>values.map(v=>`<button class="${state[key]===v?"active":""}" data-filter="${key}" data-value="${v}">${v}</button>`).join("");
-const groupRows=key=>rows.filter(r=>key==="cross"?["fx","commodities"].includes(r.group):key==="favorites"?state.favorites.has(r.key):r.group===key);
+const groupRows=key=>rows.filter(r=>key==="cross"?["fx","commodities","crypto"].includes(r.group):key==="favorites"?state.favorites.has(r.key):r.group===key);
 function filtered(group,f){
   return groupRows(group).filter(r=>{
     if(f==="Tous") return true;
     if(f==="UST") return r.group==="rates"&&!isBenchmark(r);
     if(f==="10 ans") return isBenchmark(r);
     if(f==="FX") return r.group==="fx";
+    if(f==="Crypto") return r.group==="crypto";
     if(f==="Matières") return r.group==="commodities";
     if(f==="Crédit") return ["HY","IG"].includes(r.key);
     if(f==="Amériques") return region(r)==="US";
@@ -86,7 +87,8 @@ function notifyHost(action){
   send("setComponentValue",{value:{action,id:Date.now()+"-"+Math.random()},dataType:"json"});
 }
 function fit(){
-  const height=Math.ceil($("#board").getBoundingClientRect().height)+2;
+  const height=Math.ceil(Math.max($("#board").getBoundingClientRect().height,
+    modal.open?Math.min(800,modal.scrollHeight+90):0))+2;
   if(height!==lastHeight){send("setFrameHeight",{height});lastHeight=height;}
 }
 function clock(){
@@ -107,6 +109,7 @@ function topBar(){
   $("#tape").innerHTML=["SPX","NDX","CAC","US10","EURUSD","BRENT"].map(at).filter(Boolean).map(r=>
     `<button class="quote" data-key="${r.key}" title="${r.name} · ${dateLabel(dateOf(r))} · ${r.unit}">
       <b>${r.name}${r.archived?" · A":r.stale||r.error?" !":""}</b>${delta(r)}<strong>${valueText(r)}${level(r)!=null&&r.unit==="%"?"%":""}</strong>${spark(r)}</button>`).join("");
+  $("#wire").innerHTML=wire();
   const notices=[];
   if(archives)notices.push(`<b>ARCHIVE · ${archives} séries</b> — valeurs marquées A, relevés des 21 et 22/12/2026. ${payload.pending?"Actualisation en cours…":"Vérifie les dates d’observation."}`);
   if(rows.some(r=>r.error))notices.push('<button data-action="errors">Diagnostic des sources</button>');
@@ -117,11 +120,13 @@ function topBar(){
   $("footer").innerHTML=`<span><span class="dot ${old||missing?"accent":"up"}"></span>Trading Economics · Yahoo Finance · BCE · FRED · Données différées</span>
       ${missing||old?`<button class="accent" data-action="errors">${missing} indisponibles · ${old} anciennes ou en cache</button>`:""}
       <button data-action="info">${icon("info",14)}Sources & calculs</button>
-      <button data-action="export">${icon("download",14)}Exporter CSV</button>`;
+      ${state.page==="news"?"":`<button data-action="export">${icon("download",14)}Exporter CSV</button>`}`;
 }
 
 const columns={
-  name:["Instrument",r=>r.name], price:["Dernier",level], delta:["Var. %",change],
+  name:["Instrument",r=>r.name], price:["Dernier",level], delta:["Séance",change],
+  rolling:["24 h",r=>Metrics.rolling(r)], week:["7 j",r=>Metrics.performance(r,"7 j")],
+  month:["30 j",r=>Metrics.performance(r,"30 j")], ytd:["YTD",r=>Metrics.performance(r,"YTD")],
   date:["Date",dateOf], prior:["Préc.",previous], unit:["Unité",r=>r.unit],
   source:["Source",sourceLabel], spread:["vs Bund",r=>r.spread?.[1]], trend:["Tendance",null],
   yield:["Taux",level], bp:["Δ pb",change], diff:["Écart",change],
@@ -137,6 +142,7 @@ function cell(r,k,wide) {
     case "symbol":return `<span class="symbol">${r.key}</span>`;
     case "date":return dateText(r);
     case "price":return valueText(r)+(level(r)!=null?compactUnit(r,wide):"");
+    case "rolling":case "week":case "month":case "ytd":return performanceCell(r,columns[k][0]);
     case "yield":return valueText(r)+(level(r)!=null?" %":"");
     case "delta":case "diff":return delta(r);
     case "bp":return `<span class="${color(change(r))}">${num(change(r),1,true)}</span>`;
@@ -179,11 +185,13 @@ function hero(){
     [["1","1M"],["3","3M"],["6","6M"],["YTD","YTD"],["12","1A"],["MAX","MAX"]];
   const ranges=options.map(([k,label])=>`<button data-period="${k}" class="${state.period===k?"active":""}">${label}</button>`).join("");
   const bound=op=>levels.length?num(op(...levels),r.precision):"—";
-  return panel("Graphique",`<button data-action="search">${icon("search",14)} Changer</button><button data-action="history" title="Exporter la série" aria-label="Exporter la série">${icon("download",14)}</button>`,
+  const holding=book.positions.findIndex(p=>p.kind==="listed"&&p.key===r.key);
+  const position=Metrics.tradable(r)?`<button class="link" ${holding<0?'data-action="add-current"':'data-edit="'+holding+'"'}>${holding<0?"+ Position":"Ma position"}</button>`:"";
+  return panel("Graphique",`${position}<button data-action="search">${icon("search",14)} Changer</button><button data-action="history" title="Exporter la série" aria-label="Exporter la série">${icon("download",14)}</button>`,
     `<div class="summary"><div class="row top"><h1>${r.name}</h1><span class="symbol">${r.key}</span>${star(r)}
       <span class="meta">${frequencies[r.frequency]} · ${dateText(r)}</span></div>
       <div class="row value"><strong>${valueText(r)}</strong><small>${r.unit}</small>${delta(r)}<small>vs préc.</small></div></div>
-      ${provider}<div class="ranges">${ranges}<button class="compare" data-action="compare">${other?icon("close",13)+other.key:"+ Comparer"}</button></div>
+      ${provider}${perfStrip(r)}<div class="ranges">${ranges}<button class="compare" data-action="compare">${other?icon("close",13)+other.key:"+ Comparer"}</button></div>
       ${other?`<div class="legend"><span class="accent">━ ${r.key}</span><span class="blue">━ ${other.key}</span>Base 100</div>`:""}
       <div class="plot"></div><div class="stats">
       <div><small>Bas période</small><b>${bound(Math.min)}</b></div><div><small>Haut période</small><b>${bound(Math.max)}</b></div>
@@ -191,12 +199,12 @@ function hero(){
 }
 
 const filters={
-  indices:["Tous","Amériques","Europe","Asie"], stocks:["Tous","US","Europe","Asie"],
+  etf:["Tous","US","Europe"], indices:["Tous","Amériques","Europe","Asie"], stocks:["Tous","US","Europe","Asie"],
   rates:["10 ans","UST"], macro:["Tous","US","Europe","Crédit"],
-  cross:["Tous","FX","Matières"], favorites:[]
+  cross:["Tous","FX","Matières","Crypto"], favorites:[]
 };
 function overview(){
-  const priceCols=["name","price","delta","trend"];
+  const priceCols=["name","price","delta","rolling"];
   const idx=groupRows("indices").slice(0,10);
   const available=idx.filter(r=>level(r)!=null).length;
   const upCount=idx.filter(r=>change(r)>0).length;
@@ -204,10 +212,10 @@ function overview(){
   const breadth=available?`<span><b class="up">▲ ${upCount}</b> &nbsp; <b class="down">▼ ${downCount}</b> &nbsp; sur ${available} indices</span>`:"Cours en points";
   const ust=state.rates==="UST";
   const macro=filtered("macro",state.macro);
-  const cross=state.cross==="Tous"?[...groupRows("fx").slice(0,4),...groupRows("commodities").slice(0,4)]:filtered("cross",state.cross);
+  const cross=state.cross==="Tous"?[...groupRows("fx").slice(0,3),...groupRows("commodities").slice(0,3),...groupRows("crypto")]:filtered("cross",state.cross);
   const rateTable=table(filtered("rates",state.rates),["name","yield","bp",ust?"trend":"spread"]);
   return `<div class="grid">${
-    panel("Indices mondiaux",'<small>1 séance</small>'+expand("indices"),
+    panel("Indices mondiaux",expand("indices"),
       table(idx,priceCols)+foot(breadth,'<button data-page="indices">Tous les indices →</button>'),"indices")
     +hero()
     +panel("Taux souverains",choices("rates",filters.rates)+expand("rates"),
@@ -217,9 +225,9 @@ function overview(){
       table(filtered("stocks",state.stocks).slice(0,8),priceCols)+foot("Devise locale",'<button data-page="stocks">Toutes les actions →</button>'),"stock")
     +panel("Indicateurs macro",choices("macro",["Tous","US","Europe"])+expand("macro"),
       table(macro.slice(0,8),["name","price","prior","date"])+foot(state.official.macro?"FRED":"Trading Economics",'<button data-page="macro">Macro & crédit →</button>'),"macro")
-    +panel("FX & matières",choices("cross",filters.cross)+expand("cross"),
-      table(cross.slice(0,8),priceCols)+foot("Change · contrats à terme",'<button data-page="cross">Tout afficher →</button>'),"cross")
-  }</div>`;
+    +panel("Multi-actifs",choices("cross",filters.cross)+expand("cross"),
+      table(cross.slice(0,8),priceCols)+foot("FX · matières · crypto",'<button data-page="cross">Tout afficher →</button>'),"cross")
+  }</div><div class="news-layout home-news">${panel("Derniers titres",expand("news"),newsList(true))}${movers()}</div>`;
 }
 function instrumentInfo(r){
   const fields=[
@@ -238,22 +246,31 @@ function slope(a,b){
 function detail(){
   const group=state.page, rates=group==="rates", data=sorted(filtered(group,state.filter));
   const cols=rates?["name","yield","bp",state.filter==="UST"?"prior":"spread","date","source","trend","favorite"]:
-    ["name","symbol","price","unit",["favorites","macro"].includes(group)?"diff":"delta","date",...(group==="macro"?["source"]:[]),"trend","favorite"];
+    ["name","symbol","price","unit",["favorites","macro"].includes(group)?"diff":"delta","date",...(group==="macro"?["source"]:["rolling","week","month","ytd"]),"trend","favorite"];
   const head=choices("filter",filters[group])+`<button data-action="export" title="Exporter CSV">${icon("download")}</button>`;
   const picker=(rates&&state.filter!=="UST"||group==="macro"&&state.filter!=="Crédit")?sourceControl(group):"";
   const curve=rates?panel("Courbe du Trésor US","<small>Rendements en %</small>",
     curveChart(filtered("rates","UST"))+foot("10 ans − 2 ans",slope("US10","US2"))+foot("30 ans − 5 ans",slope("US30","US5"))):"";
-  return `<div class="detail">${panel(screens[group],head,picker+table(data,cols,true)+foot(data.length+" séries",'<button data-action="info">Sources & calculs</button>'))}
+  return `<div class="detail">${panel(screens[group],head,picker+table(data,cols,true)+foot(data.length+" séries"+(data.some(r=>r.source==="Yahoo Finance")?" · 24 h disponibles sur "+data.filter(r=>Metrics.rolling(r)!=null).length+" lignes":""),'<button data-action="info">Sources & calculs</button>'))}
     <aside>${hero()}${curve||instrumentInfo(at(state.key))}</aside></div>`;
 }
 function render(reset=false){
   if(!rows.length)return;
-  const scrollers=[...document.querySelectorAll(".scroll")].map(e=>[e.scrollLeft,e.scrollTop]);
+  const scrollers=[...document.querySelectorAll(".scroll,.news-list")].map(e=>[e.scrollLeft,e.scrollTop]);
   const navPos=$("nav").scrollLeft;
   topBar();
   $("nav").scrollLeft=navPos;
-  $("#content").innerHTML=state.page==="home"?overview():detail();
-  if(!reset) document.querySelectorAll(".scroll").forEach((el,i)=>el.scrollTo(...(scrollers[i]||[0,0])));
+  const input=$("#news-query input");
+  const focus=input&&document.activeElement===input;
+  const draft=input&&state.page==="news"&&!reset?[input.value,input.selectionStart,input.selectionEnd]:null;
+  $("#content").innerHTML=state.page==="portfolio"?portfolioPage():state.page==="news"?newsPage():
+    state.page==="home"?overview():detail();
+  if(draft){
+    const target=$("#news-query input");
+    target.value=draft[0];
+    if(focus){target.focus({preventScroll:true});target.setSelectionRange(draft[1],draft[2]);}
+  }
+  if(!reset) document.querySelectorAll(".scroll,.news-list").forEach((el,i)=>el.scrollTo(...(scrollers[i]||[0,0])));
   drawChart(at(state.key),at(state.compare),state.period);
   fit();
 }
@@ -261,12 +278,17 @@ function render(reset=false){
 function showDialog(title,html){
   modal.innerHTML=`<div class="panel-head"><h2 id="modal-title">${title}</h2><button data-action="close" aria-label="Fermer">${icon("close",20)}</button></div>${html}`;
   modal.showModal();
+  fit();
+  modal.scrollIntoView({block:"nearest"});
 }
 function info(){
   const r=at(state.key);
   showDialog("Sources & calculs",`<div class="method">
     <p><b>${r.name} · ${r.symbol}</b><br>${sourceLabel(r)} · ${frequencies[r.frequency]} · ${dateText(r)} · ${r.unit}
     ${r.spread?"<br>Écart au Bund au "+dateLabel(r.spread[0],r.frequency):""}</p>
+    <p><b>24 h</b> · Deux clôtures de bougies de 15 minutes séparées de 24 heures exactes en UTC. La dernière doit dater de 45 minutes au plus. Survole le chiffre pour voir les cours et heures de Paris. Un tiret indique des données manquantes ou un marché fermé. La colonne Séance compare les deux derniers cours journaliers.</p>
+    <p><b>Performances</b> · 7 et 30 jours calendaires depuis le dernier cours, YTD depuis la fin de l’année précédente. Dernier cours disponible à la date de départ, au plus 7 jours avant. Hors dividendes. Ces mesures concernent les instruments Yahoo Finance.</p>
+    <p><b>Portefeuille</b> · Positions longues en euros. Les devises sont converties au dernier taux EUR disponible, les pence en livres. L’impact de séance et sur 24 h applique les quantités actuelles à change constant. Aucune connexion au courtier. Les alertes restent locales.</p>
     <p><b>Marchés</b> · Yahoo Finance via yfinance. Dernier Close quotidien disponible, sans ajustement automatique des dividendes. La séance peut être en cours. Les matières premières suivent les contrats à terme et peuvent intégrer des changements d’échéance.</p>
     <p><b>Trading Economics</b> · Les pages publiques donnent les dernières publications de 16 indicateurs et les cotations à 10 ans de 9 pays. Les séries se complètent à chaque relevé pendant la session du serveur. Le dépôt BCE est daté de la décision. Les cours du jour peuvent encore évoluer. Le bouton de source bascule tout le tableau et son graphique.</p>
     <p><b>Historique des taux</b> · Taux à 10 ans mensuels de la BCE pour les pays de l’UE (séries de convergence IRS), de l’OCDE via FRED pour les autres pays. Écart au Bund sur la dernière date commune de la même source (* si différente de la date affichée). La courbe américaine utilise les taux quotidiens à maturité constante de FRED, alignés sur une date commune. 1 pb = 0,01 point de pourcentage.</p>
@@ -312,19 +334,27 @@ function search(mode){
   input.oninput();
   input.focus();
 }
+function saveFile(name,data,type){
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([data],{type}));
+  link.download="FinanceBoard-"+name;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+}
 function download(history){
   const r=at(state.key);
   const data=state.page==="home"?rows:sorted(filtered(state.page,state.filter));
-  const fields=history?[["Code","Date","Valeur","Unité","Source","Série"],...r.points.map(([d,v])=>[r.key,d,v,r.unit,sourceLabel(r)+(!r.archived&&r.archive_dates?.includes(d)?" · A":""),r.symbol])]:
-    [["Code","Nom","Zone","Date","Valeur","Unité","Précédent","Source","Série","Fréquence","Écart Bund (pb)","Date écart","Statut écart","Statut"],
-    ...data.map(t=>[t.key,t.name,t.country,dateOf(t),level(t),t.unit,previous(t),sourceLabel(t),t.symbol,frequencies[t.frequency],t.spread?.[1],t.spread?.[0],t.spread_archived?"Archive":"",statusText(t)])];
-  const quote=v=>'"'+String(v??"").replaceAll('"','""')+'"';
-  const csv=fields.map(row=>row.map(v=>quote(typeof v==="number"?String(v).replace(".",","):v)).join(";")).join("\r\n");
-  const link=document.createElement("a");
-  link.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
-  link.download="FinanceBoard-"+(history?r.key:state.page)+".csv";
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+  const fields=!history&&state.page==="portfolio"?bookCsv():history?[["Code","Date","Valeur","Unité","Source","Série"],...r.points.map(([d,v])=>[r.key,d,v,r.unit,sourceLabel(r)+(!r.archived&&r.archive_dates?.includes(d)?" · A":""),r.symbol])]:
+    [["Code","Nom","Zone","Date","Valeur","Unité","Précédent","Source","Série","Fréquence","Écart Bund (pb)","Date écart","Statut écart","Statut","24 h %","Début UTC","Fin UTC","7 j %","30 j %","YTD %"],
+    ...data.map(t=>[t.key,t.name,t.country,dateOf(t),level(t),t.unit,previous(t),sourceLabel(t),t.symbol,frequencies[t.frequency],t.spread?.[1],t.spread?.[0],t.spread_archived?"Archive":"",statusText(t),Metrics.rolling(t),
+      Metrics.rolling(t)!=null?t.rolling.start:"",Metrics.rolling(t)!=null?t.rolling.end:"",
+      ...horizons.slice(2).map(h=>Metrics.performance(t,h))])];
+  const quote=v=>{
+    const value=typeof v==="number"?String(v).replace(".",","):String(v??"").replace(/^\s*[=+@-]/,"'$&");
+    return '"'+value.replaceAll('"','""')+'"';
+  };
+  const csv=fields.map(row=>row.map(quote).join(";")).join("\r\n");
+  saveFile((history?r.key:state.page)+".csv","\ufeff"+csv,"text/csv;charset=utf-8");
 }
 
 function select(key){
@@ -334,12 +364,26 @@ function select(key){
   state.compare=null;
   persist();
 }
+modal.addEventListener("close",fit);
+document.addEventListener("submit",e=>{
+  if(e.target.id!=="news-query")return;
+  e.preventDefault();
+  deskState.query=new FormData(e.target).get("query").trim();
+  render(true);
+});
 document.addEventListener("click",e=>{
   const node=e.target.closest("button,[data-key]");
-  if(!node||!rows.length)return;
+  if(!node||!rows.length||node.type==="submit"&&node.form)return;
   const d=node.dataset;
   if(d.action){
     switch(d.action){
+      case "buy":return editPosition();
+      case "add-current":return editPosition(-1,state.key);
+      case "cash":return editCash();
+      case "restore":return restoreBook();
+      case "backup":return saveFile("positions-"+shortDate()+".json",JSON.stringify(book,null,2),"application/json");
+      case "clear-query":deskState.query="";return render(true);
+      case "related":deskState.news="Portefeuille";deskState.query="";state.page="news";return render(true);
       case "risk":return notifyHost("risk");
       case "refresh":
         if(Date.now()>=refreshUntil){
@@ -357,6 +401,11 @@ document.addEventListener("click",e=>{
       case "close":return modal.close();
       case "history":case "export":return download(d.action==="history");
     }
+  }else if(d.edit!=null)return editPosition(Number(d.edit));
+  else if(d.remove!=null)return removePosition(Number(d.remove));
+  else if(d.desk){
+    deskState[d.desk]=d.option;
+    return render(true);
   }else if(d.provider){
     state.official[d.group]=d.provider==="official";
     chooseSources();
@@ -384,16 +433,23 @@ document.addEventListener("click",e=>{
   else if(d.compare){state.compare=d.compare;modal.close();}
   else if(d.sort){
     state.sort={key:d.sort,dir:state.sort?.key===d.sort?-state.sort.dir:d.sort==="name"?1:-1};
-  }else if(d.key){
+  }else if(d.key||d.open){
     if(modal.open)modal.close();
-    select(d.key);
+    const key=d.open||d.key;
+    if(d.open||["portfolio","news"].includes(state.page)){
+      const item=at(key);
+      state.page=["fx","commodities","crypto"].includes(item.group)?"cross":item.group;
+      state.filter=item.group==="rates"?(isBenchmark(item)?"10 ans":"UST"):"Tous";
+      state.sort=null;
+    }
+    select(key);
   }
   render(!!(d.page||d.filter||d.sort));
   if(d.page)$("nav .active").scrollIntoView({block:"nearest",inline:"nearest"});
-  if((d.key||d.compare)&&window.innerWidth<1081)$(".hero").scrollIntoView({block:"nearest"});
+  if(d.open||((d.key||d.compare)&&window.innerWidth<1081))$(".hero")?.scrollIntoView({block:"nearest"});
 });
 document.addEventListener("keydown",e=>{
-  if(modal.open||!rows.length)return;
+  if(modal.open||!rows.length||e.target.matches("input,select,textarea"))return;
   if(e.key==="/"||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k")){
     e.preventDefault();search("search");
   }
@@ -411,12 +467,13 @@ function updateSnapshot(snapshot){
   const first=!rows.length;
   payload=snapshot;
   chooseSources();
+  loadBook();
   if(!Object.hasOwn(byKey,state.key)) state.key="SPX";
   if(first&&["Q","M"].includes(at(state.key).frequency))state.period="36";
   if(payload.cooldown)refreshUntil=Date.now()+1000*payload.cooldown;
   render();
   clearTimeout(pollTimer);
-  pollTimer=setTimeout(()=>notifyHost("poll"),payload.pending?2200:rows.some(r=>r.error)?300000:900000);
+  pollTimer=setTimeout(()=>notifyHost("poll"),payload.pending?2200:payload.deskPending?5000:300000);
 }
 clock();
 setInterval(clock,1000);

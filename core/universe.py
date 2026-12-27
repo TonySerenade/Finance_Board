@@ -87,6 +87,22 @@ STOCKS = market("stocks", [
     ("RELI", "Reliance", "IN", "INR", "RELIANCE.NS"),
 ])
 
+ETFS = market("etf", [
+    ("CW8", "Amundi MSCI World", "FR", "EUR", "CW8.PA"),
+    ("ESE", "BNP Easy S&P 500", "FR", "EUR", "ESE.PA"),
+    ("VWCE", "Vanguard FTSE All-World", "DE", "EUR", "VWCE.DE"),
+    ("SPY", "SPDR S&P 500", "US", "USD", ""),
+    ("QQQ", "Invesco Nasdaq 100", "US", "USD", ""),
+    ("IWM", "iShares Russell 2000", "US", "USD", ""),
+    ("SHY", "Treasury 1–3 ans", "US", "USD", ""),
+    ("IEF", "Treasury 7–10 ans", "US", "USD", ""),
+    ("TLT", "Treasury 20 ans et +", "US", "USD", ""),
+    ("LQD", "Crédit US IG", "US", "USD", ""),
+    ("HYG", "Crédit US HY", "US", "USD", ""),
+    ("TIP", "Treasury indexé inflation", "US", "USD", ""),
+    ("GLD", "SPDR Gold Shares", "US", "USD", ""),
+])
+
 CROSS = market("fx", [
     ("EURUSD", "EUR/USD", "EU", "USD", "EURUSD=X", 4),
     ("USDJPY", "USD/JPY", "JP", "JPY", "JPY=X", 3),
@@ -97,6 +113,12 @@ CROSS = market("fx", [
     ("AUDUSD", "AUD/USD", "AU", "USD", "AUDUSD=X", 4),
     ("USDCAD", "USD/CAD", "CA", "CAD", "CAD=X", 4),
     ("USDCNY", "USD/CNY", "CN", "CNY", "CNY=X", 4),
+    ("EURDKK", "EUR/DKK", "EU", "DKK", "EURDKK=X", 4),
+    ("EURHKD", "EUR/HKD", "EU", "HKD", "EURHKD=X", 4),
+    ("EURTWD", "EUR/TWD", "EU", "TWD", "EURTWD=X", 3),
+    ("EURKRW", "EUR/KRW", "EU", "KRW", "EURKRW=X", 2),
+    ("EURINR", "EUR/INR", "EU", "INR", "EURINR=X", 3),
+    ("EURCHF", "EUR/CHF", "EU", "CHF", "EURCHF=X", 4),
     ("DXY", "Dollar Index", "US", "pts", "DX-Y.NYB"),
 ]) + market("commodities", [
     ("BRENT", "Brent", "GB", "$/bbl", "BZ=F"),
@@ -107,6 +129,9 @@ CROSS = market("fx", [
     ("GAS", "Gaz naturel", "US", "$/MMBtu", "NG=F", 3),
     ("WHEAT", "Blé", "US", "¢/bu", "ZW=F"),
     ("CORN", "Maïs", "US", "¢/bu", "ZC=F"),
+]) + market("crypto", [
+    ("BTC", "Bitcoin", "XX", "USD", "BTC-USD"),
+    ("ETH", "Ether", "XX", "USD", "ETH-USD"),
 ])
 
 
@@ -160,4 +185,4 @@ MACRO = [
     fred("IG", "Investment Grade · OAS", "US", "BAMLC0A0CM", "D"),
 ]
 
-UNIVERSE = INDICES + STOCKS + CROSS + SOVEREIGNS + CURVE + MACRO
+UNIVERSE = INDICES + STOCKS + ETFS + CROSS + SOVEREIGNS + CURVE + MACRO
