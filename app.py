@@ -4,7 +4,7 @@ from pathlib import Path
 import streamlit as st
 from streamlit.components.v1 import declare_component
 
-from market_cache import feed
+from market_cache import desk, feed
 
 st.set_page_config(page_title="Finance Board", page_icon="▥", layout="wide",
                    initial_sidebar_state="expanded")
@@ -14,7 +14,9 @@ terminal = declare_component("finance_board", path=str(Path(__file__).parent / "
 
 def dashboard():
     state = st.session_state
-    payload = feed().snapshot(refresh=state.pop("refresh_markets", False))
+    refresh = state.pop("refresh_markets", False)
+    payload = feed().snapshot(refresh=refresh)
+    desk().attach(payload, refresh=refresh)
     event = terminal(snapshot=payload, key="market_monitor", default=None)
     if not isinstance(event, dict) or state.get("last_event") == event.get("id"):
         return

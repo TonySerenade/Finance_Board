@@ -8,12 +8,31 @@ A **Streamlit** market overview and fixed-income analytics terminal. Finance Boa
 
 ### Market overview
 
-The French landing page tracks **113 series**. Use **Fixed Income** to open the existing bond terminal at `/risk`. The bond engine remains usable if every market provider is offline.
+The French landing page tracks **134 series**. Use **Fixed Income** to open the existing bond terminal at `/risk`. The bond engine remains usable if every market provider is offline.
 
-- 20 indices including VIX, 37 equities, 10 FX and dollar index series, 8 commodity futures.
+- 20 indices including VIX, 37 equities, 13 ETFs and exchange-traded products, 16 FX and dollar index series, 8 commodity futures, Bitcoin and Ether.
 - Nine sovereign 10-year benchmarks with separate daily and monthly histories and a daily US Treasury curve from 3 months to 30 years. Bund spreads use the latest common date for the selected source, with an asterisk if it differs from the displayed yield date. The US curve compares its most recent common date with the last common date at least 30 days earlier.
 - 19 macro and credit series covering inflation, employment, GDP, policy rates, retail sales, industrial production and credit spreads.
 - Select an instrument or press `/` to search. Filter and sort a market list, star instruments locally, inspect the chart, or compare two series of the same frequency on common dates rebased to 100. The toolbar exports full series history. The footer exports the current list or the entire universe from the overview.
+
+### News and market moves
+
+**Actualités** brings together the [ECB](https://www.ecb.europa.eu/rss/press.html), [Federal Reserve](https://www.federalreserve.gov/feeds/press_all.xml) and French Google News RSS searches. Enable outbound HTTPS for `www.ecb.europa.eu`, `www.federalreserve.gov` and `news.google.com`. No new API key is needed. The server polls on demand every five minutes. It deduplicates titles and links and accepts only dated items from the past 14 days. The local portfolio filter matches words in headlines, with central bank and rates feeds included for direct bonds. It can miss relevant stories. Source links open external sites.
+
+**Palmarès** ranks available price changes. Select a row for the chart. The Yahoo Finance intraday queue works independently of the existing daily and macro feeds. Quotes can be delayed or unavailable.
+
+- **Séance** compares the latest two daily Close values. The last session may still be open.
+- **24 h** compares completed 15-minute bars exactly 24 elapsed hours apart in UTC. The latest bar must have ended within 45 minutes. Hover over the percentage to inspect both prices and Paris timestamps. A dash means no valid pair, including during closures. A previous trading day is never substituted. The daily Close and the intraday bar can differ.
+- **7 j**, **30 j** and **YTD** compare the last daily price with the last observation on or before the calendar cutoff, within seven days of that cutoff. These are price returns in quote currency. They exclude dividends.
+
+### Local portfolio
+
+Open **Portefeuille → + Position** or select **+ Position** on a listed instrument's chart. Use a single consolidated long position per listed symbol. Supply the quantity and the total EUR cost of the current holding including fees. Manage the cash balance separately under **Liquidités**. The app does not connect to a broker, execute orders, record transactions, or compute realized gains.
+
+- Listed shares, ETFs and crypto use the latest daily Yahoo Finance prices converted at the latest available EUR cross. London pence are converted to pounds first. The currency split measures trading currencies only. A missing quote or FX rate suppresses the aggregate value, weights and unrealized P&L. Old marks are flagged.
+- For a direct EUR bond enter nominal, total cost, dirty price per 100, valuation date and modified duration. DV01 in EUR is dirty market value times modified duration divided by 10,000. The parallel shock uses minus DV01 times the shock in basis points. It excludes convexity, credit changes and ETF holdings. Use **Fixed Income** for single-bond repricing. Other positions can use a manually updated EUR price.
+- The reported session and rolling 24-hour effects use current quantities and FX held fixed. The 24-hour card shows coverage. Manual marks have no intraday attribution. Dividends, coupon receipts and realized transactions are outside the calculation. Price thresholds are visual checks while the page is open, with no background notifications.
+- Positions, cash and thresholds stay in browser local storage on the app origin. Other users of the same browser profile can see them. **Sauvegarder** exports a JSON backup. **Importer** replaces the browser portfolio after validation. The CSV export is a report. Clearing site data or changing browser or app origin can remove access to local positions.
 
 **Trading Economics without a key**
 
@@ -27,7 +46,7 @@ The **Macro** and **Taux souverains → 10 ans** views default to [Trading Econo
 
 Yahoo Finance via yfinance supplies daily Close observations without automatic dividend adjustment. Quotes may include an unfinished session. Commodity futures can roll between contracts. The [ECB Data Portal](https://data.ecb.europa.eu/data/datasets/IRS) supplies monthly 10-year convergence yields for Germany, France, Italy, Spain and Belgium. Fixed Income and the monthly view share the same ECB IRS series. FRED supplies the alternative histories for the 19 macro and credit indicators, the US Treasury curve and non-EU monthly yields. Observation dates can differ from release dates. Annual inflation and growth compare equal calendar months. Payroll changes use consecutive months. Price changes are percentages, sovereign changes are basis points and macro changes are differences in displayed units.
 
-The shared background cache refreshes on demand after 15 minutes for Yahoo and Trading Economics or 6 hours for FRED and the ECB. The open dashboard polls while loading, retries failed series after five minutes (15 minutes for Trading Economics) and otherwise checks every 15 minutes. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. The source diagnostics show HTTP status codes or the failure type without exposing request URLs. The app uses no simulated quotes.
+The shared background cache refreshes on demand after 15 minutes for Yahoo and Trading Economics or 6 hours for FRED and the ECB. The open dashboard polls while loading, retries failed series after five minutes (15 minutes for Trading Economics) and otherwise checks every five minutes for headlines and eligible updates. Manual refresh has a shared 60-second cooldown. Failed series retain their last good history in memory, if any. An exclamation mark identifies a failed refresh or a series older than 5 daily, 15 weekly, 75 monthly or 185 quarterly calendar days respectively. The source diagnostics show HTTP status codes or the failure type without exposing request URLs. The app uses no simulated quotes.
 
 **Provider setup**
 
@@ -111,6 +130,7 @@ Finance_Board/
 ├── terminal/              # HTML, CSS and JavaScript, no build step
 ├── tests/                 # Offline market-data regression tests
 ├── core/
+│   ├── desk.py            # RSS headlines and 24-hour intraday comparisons
 │   ├── markets.py         # Concurrent data access and transformations
 │   ├── trading_economics.py  # Public calendars, related indicators and yields
 │   ├── trading_economics.json # Public paths and dated fallback observations
@@ -122,7 +142,7 @@ Finance_Board/
 └── README.md
 ```
 
-Run the offline regression tests with `python -m unittest discover -s tests -v`. The data providers require internet access when running the app.
+Run the offline regression tests with `python -m unittest discover -s tests -v` and `node --test tests/metrics.test.js` (Node 20+ for frontend tests only). The data providers require internet access when running the app.
 
 ## Model conventions and limitations
 
